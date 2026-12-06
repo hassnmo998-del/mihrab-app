@@ -68,6 +68,7 @@ class DataService extends ChangeNotifier {
   late final CommunityEventsRepositoryImpl _eventsRepo;
   late final MessagesRepositoryImpl _messagesRepo;
   late final ExecutiveOverviewRepositoryImpl _overviewRepo;
+  late final InitiativesRepositoryImpl _initiativesRepo;
 
   final AudioUploadQueueManager audioUploadQueue = AudioUploadQueueManager();
 
@@ -146,6 +147,11 @@ class DataService extends ChangeNotifier {
       _localDataSource,
       _recitationRepo,
     );
+    _initiativesRepo = InitiativesRepositoryImpl(
+      _localDataSource,
+      _syncQueueManager,
+      remoteDataSource: _remoteDataSource,
+    );
 
     audioUploadQueue.setOnMediaUploadSuccess((eventId, mediaUrl, isVideo) {
       return isVideo ? setEventVideoUrl(eventId, mediaUrl) : setEventAudioUrl(eventId, mediaUrl);
@@ -174,6 +180,7 @@ class DataService extends ChangeNotifier {
   CommunityEventsRepositoryImpl get communityEventsRepository => _eventsRepo;
   MessagesRepositoryImpl get messagesRepository => _messagesRepo;
   ExecutiveOverviewRepositoryImpl get executiveOverviewRepository => _overviewRepo;
+  InitiativesRepositoryImpl get initiativesRepository => _initiativesRepo;
 
   // ==========================================
   // Client & State Accessors
@@ -256,16 +263,20 @@ class DataService extends ChangeNotifier {
       _realtimeWanted = true;
       startRealtimeSubscription();
 
-      // مزامنة دورية خفيفة: كل 15 ثانية بالطريقة الكاملة، وأبطأ (مع تشتيت) بالمزامنة
-      // بالنطاق لأن طلبها الخامل واحد صغير. كل دورة تجدول التي بعدها بعد أن تنتهي.
+      // مزامنة دورية خفيفة في الواجهة الأمامية فقط (تتوقف فور الانتقال للخلفية):
+      // كل 3 إلى 3.5 دقائق بالنطاق لأن Realtime يغطي الإضافات والتعديلات لحظياً،
+      // ودقيقة بالطريقة الكاملة، مع تراجع تدريجي عند التعثّر المتتالي.
       _autoSyncOn = true;
       _armAutoSync();
 
       // دروس «اكتشف» العامة (بالنطاق لا تصل مع مساجد الجهاز): جلب أولي بلا موقع
       unawaited(refreshDiscoverEvents());
 
-      // رفع تلقائي إذا كانت قاعدة بيانات Supabase جديدة ولدينا بيانات محلية
-      if (_localDataSource.mosques.isNotEmpty) {
+      // رفع تلقائي إذا كانت قاعدة بيانات Supabase جديدة ولدينا بيانات محلية.
+      // إذا أكّدت المزامنة بالنطاق للتو وجود مساجد على الخادم فلا داعي لطلب إضافي.
+      final alreadyKnowRemoteHasMosques =
+          _platformMosqueIds != null && _platformMosqueIds!.isNotEmpty;
+      if (_localDataSource.mosques.isNotEmpty && !alreadyKnowRemoteHasMosques) {
         // سؤال خفيف «هل الجدول فارغ؟» بدل جلب كل المساجد مع كل فتح للتطبيق
         final remoteEmpty = await _remoteDataSource.isTableEmpty('mosques');
         if (remoteEmpty == true) {
@@ -353,6 +364,14 @@ class DataService extends ChangeNotifier {
         await _remoteDataSource.upsert('event_questions', eq.toJson());
         pushedCount++;
       }
+      for (final init in _localDataSource.initiatives) {
+        await _remoteDataSource.upsert('initiatives', init.toJson());
+        pushedCount++;
+      }
+      for (final iatt in _localDataSource.initiativeAttendanceRecords) {
+        await _remoteDataSource.upsert('initiative_attendance', iatt.toJson());
+        pushedCount++;
+      }
 
       _syncQueueManager.clearQueue();
       await _syncQueueManager.saveQueue();
@@ -387,7 +406,7 @@ class DataService extends ChangeNotifier {
   /// تُرشَّح في Realtime، وشواهد الحذف في المزامنة الدورية تغطيها.)
   void startRealtimeSubscription() {
     final client = _remoteDataSource.client;
-    if (client == null) return;
+    if (client == null || !_isForeground) return;
 
     try {
       _realtimeChannel?.unsubscribe();
@@ -430,7 +449,7 @@ class DataService extends ChangeNotifier {
 
   /// يعيد الاشتراك إذا تغيّر الوضع (انتقلنا إلى المزامنة بالنطاق) أو تغيّر النطاق.
   void _refreshRealtimeIfNeeded() {
-    if (!_realtimeWanted) return;
+    if (!_realtimeWanted || !_isForeground) return;
     if (_realtimeKey != _desiredRealtimeKey) startRealtimeSubscription();
   }
 
@@ -445,16 +464,96 @@ class DataService extends ChangeNotifier {
     _autoSyncTimer = null;
   }
 
+  /// المزامنة الدورية الاحتياطية في الواجهة الأمامية بالمزامنة بالنطاق:
+  /// الاشتراك اللحظي (Realtime) يوصل الإضافات والتعديلات فوراً، وهذه الدورة
+  /// شباك أمان لشواهد الحذف وأي حدث فائت (3 إلى 3.5 دقائق بدل 45 ثانية).
+  static const int scaledSyncBaseSeconds = 180;
+  static const int scaledSyncJitterSeconds = 31;
+
+  /// المزامنة الدورية الاحتياطية بالطريقة الكاملة (إن لم تكن `scale_sync.sql` مطبّقة).
+  static const int legacySyncBaseSeconds = 60;
+  static const int legacySyncJitterSeconds = 16;
+
+  /// سقف التراجع التدريجي عند تعثّر متتالٍ للخادم أو انقطاع الشبكة (10 دقائق).
+  static const int maxSyncBackoffSeconds = 600;
+
+  /// مدة الاحتفاظ بقائمة معرّفات المساجد لمعرفة حجم المنصة قبل إعادة السؤال.
+  static const Duration platformSizeCacheTtl = Duration(hours: 6);
+
   bool _autoSyncOn = false;
+  bool _isForeground = true;
+  int _consecutiveSyncFailures = 0;
+  DateTime? _lastSyncCompletedAt;
   final Random _syncRandom = Random();
 
-  /// يجدول المزامنة التالية. بالنطاق: 45 ثانية + تشتيت حتى 15 ثانية كي لا تتزامن
-  /// آلاف الأجهزة على لحظة واحدة؛ بالطريقة الكاملة: 15 ثانية كما كان.
+  bool get isForeground => _isForeground;
+
+  @visibleForTesting
+  bool get isAutoSyncScheduled => _autoSyncTimer?.isActive ?? false;
+
+  @visibleForTesting
+  int get consecutiveSyncFailures => _consecutiveSyncFailures;
+
+  /// يحسب مهلة المزامنة الدورية التالية بالثواني، مع تراجع تدريجي عند التعثّر المتتالي.
+  @visibleForTesting
+  static int computeAutoSyncSeconds({
+    required bool scaled,
+    required int consecutiveFailures,
+    required int jitterOffset,
+  }) {
+    final base = scaled ? scaledSyncBaseSeconds : legacySyncBaseSeconds;
+    final jitterRange = scaled ? scaledSyncJitterSeconds : legacySyncJitterSeconds;
+    final multiplier = consecutiveFailures <= 0
+        ? 1
+        : (1 << consecutiveFailures.clamp(0, 3));
+    final backedOff = (base * multiplier).clamp(base, maxSyncBackoffSeconds);
+    final jitter = jitterRange > 0 ? jitterOffset.abs() % jitterRange : 0;
+    return backedOff + jitter;
+  }
+
+  /// يوقف المؤقت الدوري واشتراك Realtime فور انتقال التطبيق إلى الخلفية أو تصغير
+  /// نافذته (صفر طلبات في الخلفية)، ويعيدهما مع مزامنة فورية عند العودة.
+  void setAppForeground(bool foreground) {
+    if (_isForeground == foreground) return;
+    _isForeground = foreground;
+    if (!foreground) {
+      _autoSyncTimer?.cancel();
+      _autoSyncTimer = null;
+      _realtimeChannel?.unsubscribe();
+      _realtimeChannel = null;
+      _realtimeKey = null;
+      debugPrint('⏸️ App moved to background: paused periodic sync & Realtime.');
+      return;
+    }
+    debugPrint('▶️ App returned to foreground: resuming sync & Realtime.');
+    if (_realtimeWanted) {
+      startRealtimeSubscription();
+    }
+    if (_autoSyncOn) {
+      _consecutiveSyncFailures = 0;
+      unawaited(syncWithSupabase());
+    }
+  }
+
+  /// يزامن فقط إذا مرّ على آخر مزامنة ناجحة [minAge] على الأقل (مثل العودة من نافذة نظام عابرة).
+  Future<void> syncIfStale(Duration minAge) async {
+    final last = _lastSyncCompletedAt;
+    if (last != null && DateTime.now().difference(last) < minAge) return;
+    await syncWithSupabase();
+  }
+
+  /// يجدول المزامنة التالية ما دام التطبيق في الواجهة الأمامية فقط.
+  /// بالنطاق: 3 دقائق + تشتيت حتى 30 ثانية (مع تراجع حتى 10 دقائق عند التعثّر)؛
+  /// بالطريقة الكاملة: دقيقة واحدة + تشتيت.
   void _armAutoSync() {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = null;
-    if (!_autoSyncOn) return;
-    final seconds = _scaledActive ? 45 + _syncRandom.nextInt(16) : 15; // انظر AGENTS.md: التوسّع
+    if (!_autoSyncOn || !_isForeground) return;
+    final seconds = computeAutoSyncSeconds(
+      scaled: _scaledActive || _scaledSupported == true,
+      consecutiveFailures: _consecutiveSyncFailures,
+      jitterOffset: _syncRandom.nextInt(1000),
+    );
     _autoSyncTimer = Timer(Duration(seconds: seconds), () {
       syncWithSupabase();
     });
@@ -705,6 +804,28 @@ class DataService extends ChangeNotifier {
             table: 'event_questions',
           );
           break;
+        case 'initiatives':
+          _applyRealtimeChange<Initiative>(
+            list: _localDataSource.initiatives,
+            eventType: eventType,
+            oldRecord: oldRecord,
+            newRecord: newRecord,
+            getId: (i) => i.id,
+            fromJson: (json) => Initiative.fromJson(json),
+            table: 'initiatives',
+          );
+          break;
+        case 'initiative_attendance':
+          _applyRealtimeChange<InitiativeAttendanceRecord>(
+            list: _localDataSource.initiativeAttendanceRecords,
+            eventType: eventType,
+            oldRecord: oldRecord,
+            newRecord: newRecord,
+            getId: (r) => r.id,
+            fromJson: (json) => InitiativeAttendanceRecord.fromJson(json),
+            table: 'initiative_attendance',
+          );
+          break;
         case 'registration_tokens':
           await syncRegistrationTokens();
           break;
@@ -766,6 +887,8 @@ class DataService extends ChangeNotifier {
           _localDataSource.sheikhs.removeWhere((s) => s.mosqueId == id);
           _localDataSource.halaqat.removeWhere((h) => h.mosqueId == id);
           _localDataSource.students.removeWhere((st) => st.mosqueId == id);
+          _localDataSource.initiatives.removeWhere((i) => i.mosqueId == id);
+          _localDataSource.initiativeAttendanceRecords.removeWhere((a) => a.mosqueId == id);
         } else if (table == 'sheikhs') {
           for (var h in _localDataSource.halaqat) {
             if (h.sheikhId == id) h.sheikhId = null;
@@ -777,9 +900,12 @@ class DataService extends ChangeNotifier {
           _localDataSource.pointsLogs.removeWhere((p) => p.studentId == id);
           _localDataSource.memorizationRecords.removeWhere((m) => m.studentId == id);
           _localDataSource.attendanceRecords.removeWhere((a) => a.studentId == id);
+          _localDataSource.initiativeAttendanceRecords.removeWhere((a) => a.studentId == id);
           _localDataSource.messages.removeWhere((m) => m.studentId == id);
         } else if (table == 'community_events') {
           _localDataSource.eventQuestions.removeWhere((q) => q.eventId == id);
+        } else if (table == 'initiatives') {
+          _localDataSource.initiativeAttendanceRecords.removeWhere((a) => a.initiativeId == id);
         }
 
         _authSessionRepo.validateActiveSessions();
@@ -927,10 +1053,13 @@ class DataService extends ChangeNotifier {
           _remoteDataSource.fetchTable('subject_recitation_records'),  // 14
           _remoteDataSource.fetchTable('points_logs'),                 // 15
           _remoteDataSource.fetchTable('event_questions'),             // 16
+          _remoteDataSource.fetchTable('initiatives'),                 // 17
+          _remoteDataSource.fetchTable('initiative_attendance'),       // 18
         ]);
       } else if (scaled.skip) {
         // خطأ عابر في المزامنة بالنطاق: نترك هذه الدورة (كما لو انقطعت الشبكة) ولا
         // نقفز إلى الجلب الكامل الثقيل بسبب تعثّر لحظي.
+        _consecutiveSyncFailures++;
         return;
       } else {
         _syncRemoveAbsent = false;
@@ -1167,6 +1296,28 @@ class DataService extends ChangeNotifier {
         );
       }
 
+      final remoteInitiatives = results.length > 17 ? results[17] : null;
+      if (remoteInitiatives != null) {
+        _syncCollection<Initiative>(
+          list: _localDataSource.initiatives,
+          remoteData: remoteInitiatives,
+          table: 'initiatives',
+          getId: (i) => i.id,
+          fromJson: (json) => Initiative.fromJson(json),
+        );
+      }
+
+      final remoteInitiativeAtt = results.length > 18 ? results[18] : null;
+      if (remoteInitiativeAtt != null) {
+        _syncCollection<InitiativeAttendanceRecord>(
+          list: _localDataSource.initiativeAttendanceRecords,
+          remoteData: remoteInitiativeAtt,
+          table: 'initiative_attendance',
+          getId: (r) => r.id,
+          fromJson: (json) => InitiativeAttendanceRecord.fromJson(json),
+        );
+      }
+
       // المحذوف سحابياً، وما خرج من نطاق الجهاز (قبل أي حساب مبني على القوائم)
       if (scaled != null) _applyScaledTail(scaled);
 
@@ -1188,8 +1339,17 @@ class DataService extends ChangeNotifier {
       if (scaled?.result != null) await _scaledEngine.commit(scaled!.result!);
       _refreshRealtimeIfNeeded();
 
+      final succeeded = scaled != null || results.any((r) => r != null);
+      if (succeeded) {
+        _consecutiveSyncFailures = 0;
+        _lastSyncCompletedAt = DateTime.now();
+      } else {
+        _consecutiveSyncFailures++;
+      }
+
       notifyListeners();
     } catch (e) {
+      _consecutiveSyncFailures++;
       debugPrint('⚠️ SyncWithSupabase exception: $e');
     } finally {
       _isSyncing = false;
@@ -1251,6 +1411,8 @@ class DataService extends ChangeNotifier {
     'subject_recitation_records',
     'points_logs',
     'event_questions',
+    'initiatives',
+    'initiative_attendance',
   ];
 
   /// `null` = استعمل الجلب الكامل القديم. [_ScaledPull.skip] = تعثّر عابر، اترك الدورة.
@@ -1329,7 +1491,7 @@ class DataService extends ChangeNotifier {
     final now = DateTime.now();
     var ids = _platformMosqueIds;
     final stale = _platformMosqueIdsAt == null ||
-        now.difference(_platformMosqueIdsAt!) > const Duration(minutes: 30);
+        now.difference(_platformMosqueIdsAt!) > platformSizeCacheTtl;
     if (ids == null || stale) {
       final fetched = await _scaledRemote.fetchMosqueIds(
         limit: SyncScope.smallPlatformKeepMosques + 1,
@@ -1636,6 +1798,7 @@ class DataService extends ChangeNotifier {
           _localDataSource.pointsLogs.removeWhere((p) => !studentIds.contains(p.studentId));
           _localDataSource.memorizationRecords.removeWhere((m) => !studentIds.contains(m.studentId));
           _localDataSource.attendanceRecords.removeWhere((a) => !studentIds.contains(a.studentId));
+          _localDataSource.initiativeAttendanceRecords.removeWhere((a) => !studentIds.contains(a.studentId));
           _localDataSource.messages.removeWhere((m) => !studentIds.contains(m.studentId));
           break;
 
@@ -1782,6 +1945,29 @@ class DataService extends ChangeNotifier {
             table: 'event_questions',
             getId: (q) => q.id,
             fromJson: (json) => EventQuestion.fromJson(json),
+          );
+          break;
+
+        case 'initiatives':
+          _syncCollection<Initiative>(
+            list: _localDataSource.initiatives,
+            remoteData: remoteData,
+            table: 'initiatives',
+            getId: (i) => i.id,
+            fromJson: (json) => Initiative.fromJson(json),
+          );
+          final initIds = _localDataSource.initiatives.map((i) => i.id).toSet();
+          _localDataSource.initiativeAttendanceRecords
+              .removeWhere((a) => !initIds.contains(a.initiativeId));
+          break;
+
+        case 'initiative_attendance':
+          _syncCollection<InitiativeAttendanceRecord>(
+            list: _localDataSource.initiativeAttendanceRecords,
+            remoteData: remoteData,
+            table: 'initiative_attendance',
+            getId: (r) => r.id,
+            fromJson: (json) => InitiativeAttendanceRecord.fromJson(json),
           );
           break;
       }
@@ -2211,6 +2397,9 @@ class DataService extends ChangeNotifier {
     final tracksToDelete = _localDataSource.recitationTracks.where((t) => t.mosqueId == mosqueId).toList();
     final trackIds = tracksToDelete.map((t) => t.id).toSet();
 
+    final initiativesToDelete = _localDataSource.initiatives.where((i) => i.mosqueId == mosqueId).toList();
+    final initiativeIds = initiativesToDelete.map((i) => i.id).toSet();
+
     // 2. تسجيل شواهد الحذف (Tombstones) لكافة المعرفات لمنع المزامنة السحابية من إعادة إحيائها
     final allDeletedIds = <String>{
       mosqueId,
@@ -2223,6 +2412,7 @@ class DataService extends ChangeNotifier {
       ...courseIds,
       ...tripIds,
       ...trackIds,
+      ...initiativeIds,
     };
     for (final id in allDeletedIds) {
       recordDeletedId(id);
@@ -2254,6 +2444,10 @@ class DataService extends ChangeNotifier {
     );
     _localDataSource.subjectRecitationRecords.removeWhere((srr) => studentIds.contains(srr.studentId));
     _localDataSource.recitationTracks.removeWhere((rt) => rt.mosqueId == mosqueId);
+    _localDataSource.initiatives.removeWhere((i) => initiativeIds.contains(i.id));
+    _localDataSource.initiativeAttendanceRecords.removeWhere(
+      (a) => a.mosqueId == mosqueId || initiativeIds.contains(a.initiativeId) || studentIds.contains(a.studentId),
+    );
 
     // تنظيف سجل استخدام الأكواد في حال كان المسجد مسجلاً فيه
     _localDataSource.tokenUsageHistory.removeWhere(
@@ -2702,6 +2896,7 @@ class DataService extends ChangeNotifier {
     String? halaqaId,
     String? searchQuery,
     DateTime? date,
+    String? initiativeId,
   }) =>
       _overviewRepo.getExecutiveOverview(
         mosqueId: mosqueId,
@@ -2709,6 +2904,7 @@ class DataService extends ChangeNotifier {
         halaqaId: halaqaId,
         searchQuery: searchQuery,
         date: date,
+        initiativeId: initiativeId,
       );
 
   // ==========================================
@@ -3571,6 +3767,163 @@ class DataService extends ChangeNotifier {
   }
 
   // ==========================================
+  // Initiatives & Independent Attendance
+  // ==========================================
+  List<Initiative> getInitiatives({
+    String? mosqueId,
+    String? sheikhId,
+    bool activeOnly = false,
+  }) =>
+      _initiativesRepo.getInitiatives(
+        mosqueId: mosqueId,
+        sheikhId: sheikhId,
+        activeOnly: activeOnly,
+      );
+
+  List<Initiative> getInitiativesForStudent(
+    Student student, {
+    bool activeOnly = false,
+  }) =>
+      _initiativesRepo.getInitiativesForStudent(
+        student,
+        activeOnly: activeOnly,
+      );
+
+  Initiative? getInitiativeById(String id) =>
+      _initiativesRepo.getInitiativeById(id);
+
+  List<Student> getStudentsForInitiative(Initiative initiative) =>
+      _initiativesRepo.getStudentsForInitiative(initiative);
+
+  Initiative addInitiative({
+    required String mosqueId,
+    required String name,
+    String? description,
+    bool isOpenEnded = true,
+    DateTime? startDate,
+    DateTime? endDate,
+    List<int> daysOfWeek = Initiative.allWeekdays,
+    String timingType = 'prayer_linked',
+    String? prayerName = 'fajr',
+    String prayerRelation = 'at',
+    String? customStartTime,
+    String? customEndTime,
+    List<String> sheikhIds = const [],
+    List<String> halaqaIds = const [],
+    List<String> studentIds = const [],
+    bool enableAttendancePoints = false,
+    int presentPoints = 5,
+    int latePoints = 2,
+    int absentPoints = 0,
+  }) {
+    final initiative = _initiativesRepo.addInitiative(
+      mosqueId: mosqueId,
+      name: name,
+      description: description,
+      isOpenEnded: isOpenEnded,
+      startDate: startDate,
+      endDate: endDate,
+      daysOfWeek: daysOfWeek,
+      timingType: timingType,
+      prayerName: prayerName,
+      prayerRelation: prayerRelation,
+      customStartTime: customStartTime,
+      customEndTime: customEndTime,
+      sheikhIds: sheikhIds,
+      halaqaIds: halaqaIds,
+      studentIds: studentIds,
+      enableAttendancePoints: enableAttendancePoints,
+      presentPoints: presentPoints,
+      latePoints: latePoints,
+      absentPoints: absentPoints,
+    );
+    notifyListeners();
+    return initiative;
+  }
+
+  void updateInitiative(Initiative initiative) {
+    _initiativesRepo.updateInitiative(initiative);
+    notifyListeners();
+  }
+
+  void toggleInitiativeActive(String initiativeId, bool isActive) {
+    _initiativesRepo.toggleInitiativeActive(initiativeId, isActive);
+    notifyListeners();
+  }
+
+  void deleteInitiative(String initiativeId) {
+    recordDeletedId(initiativeId);
+    _initiativesRepo.deleteInitiative(initiativeId);
+    notifyListeners();
+  }
+
+  List<InitiativeAttendanceRecord> getInitiativeAttendanceForDate(
+    String initiativeId,
+    String sessionDate,
+  ) =>
+      _initiativesRepo.getInitiativeAttendanceForDate(initiativeId, sessionDate);
+
+  void recordInitiativeAttendance({
+    required String initiativeId,
+    required String studentId,
+    required String sessionDate,
+    required String status,
+    String? recordedBy,
+    String? notes,
+  }) {
+    _initiativesRepo.recordInitiativeAttendance(
+      initiativeId: initiativeId,
+      studentId: studentId,
+      sessionDate: sessionDate,
+      status: status,
+      recordedBy: recordedBy,
+      notes: notes,
+    );
+    notifyListeners();
+  }
+
+  void clearInitiativeAttendance({
+    required String initiativeId,
+    required String studentId,
+    required String sessionDate,
+    String? recordedBy,
+  }) {
+    _initiativesRepo.clearInitiativeAttendance(
+      initiativeId: initiativeId,
+      studentId: studentId,
+      sessionDate: sessionDate,
+      recordedBy: recordedBy,
+    );
+    notifyListeners();
+  }
+
+  Map<String, dynamic> getStudentInitiativeSummary(
+    String studentId,
+    String initiativeId, {
+    DateTime? now,
+  }) =>
+      _initiativesRepo.getStudentInitiativeSummary(
+        studentId,
+        initiativeId,
+        now: now,
+      );
+
+  List<Map<String, dynamic>> getInitiativeRankings({
+    required String initiativeId,
+    String? halaqaId,
+    DateTime? startDate,
+    DateTime? endDate,
+    DateTime? now,
+  }) =>
+      _initiativesRepo.getInitiativeRankings(
+        initiativeId: initiativeId,
+        halaqaId: halaqaId,
+        startDate: startDate,
+        endDate: endDate,
+        now: now,
+      );
+
+  // ==========================================
   // Smart Session Timing Detection
   // ==========================================
   Map<String, dynamic> detectSessionTimingMode({
@@ -4128,6 +4481,8 @@ class DataService extends ChangeNotifier {
     _localDataSource.trips.clear();
     _localDataSource.recitationTracks.clear();
     _localDataSource.subjectRecitationRecords.clear();
+    _localDataSource.initiatives.clear();
+    _localDataSource.initiativeAttendanceRecords.clear();
     _localDataSource.registrationTokens.clear();
     _localDataSource.tokenUsageHistory.clear();
     _localDataSource.currentSession = null;
@@ -4138,7 +4493,7 @@ class DataService extends ChangeNotifier {
       'mosques', 'sheikhs', 'halaqat', 'students', 'community_events',
       'memorization_records', 'attendance', 'messages', 'rewards',
       'redemptions', 'intensive_courses', 'trips', 'recitation_tracks',
-      'subject_recitation_records', 'registration_tokens'
+      'subject_recitation_records', 'initiatives', 'initiative_attendance', 'registration_tokens'
     ];
 
     for (final table in tables) {

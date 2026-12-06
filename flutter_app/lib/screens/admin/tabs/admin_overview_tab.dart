@@ -26,17 +26,23 @@ class AdminOverviewTab extends StatefulWidget {
 class _AdminOverviewTabState extends State<AdminOverviewTab> {
   String _overviewSearch = '';
   String _overviewHalaqaFilter = 'all';
+  String _overviewSource = 'regular'; // 'regular' أو معرّف المبادرة
   DateTime _overviewDate = DateTime.now();
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
     final halaqat = data.getHalaqat(mosqueId: widget.mosque.id);
+    final initiatives = data.getInitiatives(mosqueId: widget.mosque.id);
+    if (_overviewSource != 'regular' && !initiatives.any((i) => i.id == _overviewSource)) {
+      _overviewSource = 'regular';
+    }
     final overviewItems = data.getExecutiveOverview(
       mosqueId: widget.mosque.id,
       halaqaId: _overviewHalaqaFilter == 'all' ? null : _overviewHalaqaFilter,
       searchQuery: _overviewSearch,
       date: _overviewDate,
+      initiativeId: _overviewSource == 'regular' ? null : _overviewSource,
     );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -194,10 +200,39 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
                 ),
               );
 
+              final sourceFilter = DropdownButtonFormField<String>(
+                isExpanded: true,
+                key: ValueKey('ov_src_$_overviewSource'),
+                initialValue: _overviewSource,
+                decoration: const InputDecoration(
+                  labelText: 'مصدر الحضور',
+                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'regular',
+                    child: Text('الدوام العادي (الحلقات)', style: AppTypography.bodyRegular(context)),
+                  ),
+                  ...initiatives.map((init) => DropdownMenuItem(
+                        value: init.id,
+                        child: Text(
+                          'مبادرة: ${init.name}',
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodyRegular(context),
+                        ),
+                      )),
+                ],
+                onChanged: (v) => setState(() => _overviewSource = v ?? 'regular'),
+              );
+
               if (isNarrow) {
                 return Column(
                   children: [
                     searchField,
+                    if (initiatives.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      sourceFilter,
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -213,6 +248,10 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
               return Row(
                 children: [
                   Expanded(flex: 3, child: searchField),
+                  if (initiatives.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    Expanded(flex: 2, child: sourceFilter),
+                  ],
                   const SizedBox(width: 10),
                   Expanded(flex: 2, child: halaqaFilter),
                   const SizedBox(width: 10),

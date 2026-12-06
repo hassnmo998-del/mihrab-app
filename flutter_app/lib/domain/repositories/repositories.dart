@@ -15,3 +15,4 @@ export 'events_repository.dart';
 export 'messages_repository.dart';
 export 'executive_overview_repository.dart';
 export 'mosque_repository.dart';
+export 'initiatives_repository.dart';

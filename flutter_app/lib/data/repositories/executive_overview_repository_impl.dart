@@ -21,26 +21,38 @@ class ExecutiveOverviewRepositoryImpl implements ExecutiveOverviewRepository {
     String? halaqaId,
     String? searchQuery,
     DateTime? date,
+    String? initiativeId,
   }) {
     final targetDate = date ?? DateTime.now();
     final dateStr =
         '${targetDate.year}-${targetDate.month.toString().padLeft(2, '0')}-${targetDate.day.toString().padLeft(2, '0')}';
 
+    final initiative = (initiativeId != null && initiativeId.isNotEmpty)
+        ? _localDataSource.initiatives.where((i) => i.id == initiativeId).firstOrNull
+        : null;
+
     var studentsList = _localDataSource.students;
-    if (mosqueId != null) {
-      studentsList =
-          studentsList.where((s) => s.mosqueId == mosqueId).toList();
-    }
-    if (halaqaId != null) {
-      studentsList =
-          studentsList.where((s) => s.halaqaId == halaqaId).toList();
-    } else if (sheikhId != null) {
-      final sheikhHalaqat = _localDataSource.halaqat
-          .where((h) => h.isSheikhAssigned(sheikhId))
-          .map((h) => h.id)
-          .toSet();
-      studentsList =
-          studentsList.where((s) => sheikhHalaqat.contains(s.halaqaId)).toList();
+    if (initiative != null) {
+      studentsList = studentsList.where((s) => initiative.isStudentIncluded(s)).toList();
+      if (halaqaId != null) {
+        studentsList = studentsList.where((s) => s.halaqaId == halaqaId).toList();
+      }
+    } else {
+      if (mosqueId != null) {
+        studentsList =
+            studentsList.where((s) => s.mosqueId == mosqueId).toList();
+      }
+      if (halaqaId != null) {
+        studentsList =
+            studentsList.where((s) => s.halaqaId == halaqaId).toList();
+      } else if (sheikhId != null) {
+        final sheikhHalaqat = _localDataSource.halaqat
+            .where((h) => h.isSheikhAssigned(sheikhId))
+            .map((h) => h.id)
+            .toSet();
+        studentsList =
+            studentsList.where((s) => sheikhHalaqat.contains(s.halaqaId)).toList();
+      }
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
@@ -66,15 +78,38 @@ class ExecutiveOverviewRepositoryImpl implements ExecutiveOverviewRepository {
             fullName: 'المحفظ المعتمد',
             code: ''),
       );
-      final att = _localDataSource.attendanceRecords.firstWhere(
-        (a) => a.studentId == student.id && a.sessionDate == dateStr,
-        orElse: () => AttendanceRecord(
-            id: '',
-            studentId: student.id,
-            halaqaId: student.halaqaId,
-            sessionDate: dateStr,
-            status: 'unrecorded'),
-      );
+      final AttendanceRecord att;
+      if (initiative != null) {
+        final initRec = _localDataSource.initiativeAttendanceRecords
+            .where((a) =>
+                a.initiativeId == initiative.id &&
+                a.studentId == student.id &&
+                a.sessionDate == dateStr &&
+                a.status != 'unrecorded')
+            .firstOrNull;
+        att = AttendanceRecord(
+          id: initRec?.id ?? '',
+          studentId: student.id,
+          halaqaId: student.halaqaId,
+          sessionDate: dateStr,
+          status: initRec?.status ?? 'unrecorded',
+          pointsEarned: initRec?.pointsEarned ?? 0,
+          notes: initRec?.notes,
+        );
+      } else {
+        att = _localDataSource.attendanceRecords.firstWhere(
+          (a) =>
+              a.studentId == student.id &&
+              a.sessionDate == dateStr &&
+              a.status != 'unrecorded',
+          orElse: () => AttendanceRecord(
+              id: '',
+              studentId: student.id,
+              halaqaId: student.halaqaId,
+              sessionDate: dateStr,
+              status: 'unrecorded'),
+        );
+      }
       final quranRecs = _localDataSource.memorizationRecords
           .where((m) => m.studentId == student.id)
           .toList();

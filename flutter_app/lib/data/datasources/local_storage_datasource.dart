@@ -44,6 +44,8 @@ class LocalStorageDataSource {
   final List<RecitationTrack> recitationTracks = [];
   final List<SubjectRecitationRecord> subjectRecitationRecords = [];
   final List<EventQuestion> eventQuestions = [];
+  final List<Initiative> initiatives = [];
+  final List<InitiativeAttendanceRecord> initiativeAttendanceRecords = [];
 
   // Persistent deleted entity tombstones to prevent resurrecting deleted entities
   final Set<String> deletedEntityIds = {};
@@ -211,6 +213,9 @@ class LocalStorageDataSource {
     _readList<SubjectRecitationRecord>(
         prefs, 'real_subject_recitation_records', subjectRecitationRecords, SubjectRecitationRecord.fromJson);
     _readList<EventQuestion>(prefs, 'real_event_questions', eventQuestions, EventQuestion.fromJson);
+    _readList<Initiative>(prefs, 'real_initiatives', initiatives, Initiative.fromJson);
+    _readList<InitiativeAttendanceRecord>(
+        prefs, 'real_initiative_attendance_records', initiativeAttendanceRecords, InitiativeAttendanceRecord.fromJson);
     _readList<Map<String, dynamic>>(prefs, 'token_usage_history', tokenUsageHistory, (m) => m);
 
     guarded('رموز التسجيل', () {
@@ -354,6 +359,9 @@ class LocalStorageDataSource {
     await _putJson(prefs, 'real_subject_recitation_records',
         () => subjectRecitationRecords.map((r) => r.toJson()).toList());
     await _putJson(prefs, 'real_event_questions', () => eventQuestions.map((q) => q.toJson()).toList());
+    await _putJson(prefs, 'real_initiatives', () => initiatives.map((i) => i.toJson()).toList());
+    await _putJson(
+        prefs, 'real_initiative_attendance_records', () => initiativeAttendanceRecords.map((r) => r.toJson()).toList());
     await _putStringList(prefs, 'deleted_entity_tombstones', deletedEntityIds.toList());
   }
 

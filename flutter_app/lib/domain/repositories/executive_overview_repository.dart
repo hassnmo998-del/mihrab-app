@@ -6,5 +6,6 @@ abstract class ExecutiveOverviewRepository {
     String? halaqaId,
     String? searchQuery,
     DateTime? date,
+    String? initiativeId,
   });
 }

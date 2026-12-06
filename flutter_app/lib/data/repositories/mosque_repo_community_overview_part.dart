@@ -162,6 +162,7 @@ mixin MosqueRepoCommunityOverviewMixin
     String? halaqaId,
     String? searchQuery,
     DateTime? date,
+    String? initiativeId,
   }) =>
       executiveOverviewRepository.getExecutiveOverview(
         mosqueId: mosqueId,
@@ -169,5 +170,6 @@ mixin MosqueRepoCommunityOverviewMixin
         halaqaId: halaqaId,
         searchQuery: searchQuery,
         date: date,
+        initiativeId: initiativeId,
       );
 }

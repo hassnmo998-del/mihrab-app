@@ -17,7 +17,9 @@ begin
   foreach t in array array['mosques','sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
     execute format('drop trigger if exists sync_touch on public.%I', t);
     execute format('drop trigger if exists sync_log_delete on public.%I', t);
   end loop;
@@ -43,7 +45,8 @@ begin
   foreach t in array array['sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
     execute format('drop index if exists public.%I', t || '_sync_idx');
   end loop;
 end $$;

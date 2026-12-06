@@ -155,6 +155,8 @@ class StudentsRepositoryImpl implements StudentsRepository {
         .removeWhere((m) => m.studentId == studentId);
     _localDataSource.attendanceRecords
         .removeWhere((a) => a.studentId == studentId);
+    _localDataSource.initiativeAttendanceRecords
+        .removeWhere((a) => a.studentId == studentId);
     _localDataSource.messages.removeWhere((m) => m.studentId == studentId);
     _localDataSource.saveToStorage();
     _syncQueueManager.queueSync(

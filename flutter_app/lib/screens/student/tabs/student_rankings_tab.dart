@@ -5,7 +5,10 @@ import '../../../models/models.dart';
 import '../../../presentation/widgets/widgets.dart';
 import '../../../services/data_service.dart';
 
-class StudentRankingsTab extends StatelessWidget {
+/// تبويب «ترتيب الطالب» في شاشة الطالب/الأب:
+/// - يعرض الترتيب العام للمسجد بالنقاط (وتدخل فيه نقاط المبادرات إن كانت مفعّلة).
+/// - عند وجود مبادرات في المسجد، يتيح الفلترة لعرض تصنيف كل مبادرة بحسب الحضور.
+class StudentRankingsTab extends StatefulWidget {
   final Student student;
   final bool isDark;
 
@@ -16,26 +19,96 @@ class StudentRankingsTab extends StatelessWidget {
   });
 
   @override
+  State<StudentRankingsTab> createState() => _StudentRankingsTabState();
+}
+
+class _StudentRankingsTabState extends State<StudentRankingsTab> {
+  String _selectedScope = 'general'; // 'general' أو معرّف المبادرة
+
+  @override
+  void didUpdateWidget(covariant StudentRankingsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.student.id != widget.student.id) {
+      _selectedScope = 'general';
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
+    final initiatives = data.getInitiatives(mosqueId: widget.student.mosqueId);
+    if (_selectedScope != 'general' &&
+        !initiatives.any((i) => i.id == _selectedScope)) {
+      _selectedScope = 'general';
+    }
+    final selectedInitiative = _selectedScope == 'general'
+        ? null
+        : initiatives.where((i) => i.id == _selectedScope).firstOrNull;
+
     // فرع المسجد هو المرجع: طالبة سُجّلت سابقاً بقيمة 'male' كانت سترى ترتيب الرجال
-    final rankings = data.getRankings(
-      mosqueId: student.mosqueId,
-      gender: data.branchOfMosque(student.mosqueId),
-    );
+    final rankings = selectedInitiative == null
+        ? data.getRankings(
+            mosqueId: widget.student.mosqueId,
+            gender: data.branchOfMosque(widget.student.mosqueId),
+          )
+        : data.getInitiativeRankings(initiativeId: selectedInitiative.id);
+
     final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     final dividerColor = isDarkTheme ? Colors.white12 : Colors.black12;
 
-    // Find current student's rank
     final myRankIndex = rankings.indexWhere((item) {
       final st = item['student'] as Student;
-      return st.id == student.id;
+      return st.id == widget.student.id;
     });
     final myRankNumber = myRankIndex != -1 ? (myRankIndex + 1) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (initiatives.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              key: ValueKey('std_rank_scope_${widget.student.id}_$_selectedScope'),
+              initialValue: _selectedScope,
+              decoration: InputDecoration(
+                labelText: 'نوع الترتيب',
+                prefixIcon: Icon(
+                  selectedInitiative == null
+                      ? Icons.emoji_events_outlined
+                      : Icons.flag_rounded,
+                  size: 20,
+                  color: AppColors.goldDark,
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'general',
+                  child: Text(
+                    '⭐ الترتيب العام للمسجد (بالنقاط)',
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.titleBold(context, fontSize: 13),
+                  ),
+                ),
+                ...initiatives.map((init) => DropdownMenuItem(
+                      value: init.id,
+                      child: Text(
+                        '🚩 مبادرة: ${init.name} (بالحضور)',
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyRegular(context, fontSize: 13),
+                      ),
+                    )),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedScope = v);
+              },
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+
         // Header Row
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -46,7 +119,9 @@ class StudentRankingsTab extends StatelessWidget {
             runSpacing: 6,
             children: [
               Text(
-                'لوحة الشرف وترتيب الطلاب (${rankings.length})',
+                selectedInitiative == null
+                    ? 'لوحة الشرف وترتيب الطلاب (${rankings.length})'
+                    : 'ترتيب مبادرة: ${selectedInitiative.name} (${rankings.length})',
                 style: AppTypography.verveHeaderTitle(context),
               ),
               if (myRankNumber != null)
@@ -64,7 +139,9 @@ class StudentRankingsTab extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Text(
-            'سلم الترتيب التنافسي المعتمد في المسجد وفق مجموع ما اكتسبه الطالب من نقاط التسميع والالتزام. استبدال النقاط بجائزة لا يُنقص الترتيب.',
+            selectedInitiative == null
+                ? 'سلم الترتيب التنافسي المعتمد في المسجد وفق مجموع ما اكتسبه الطالب من نقاط التسميع والالتزام والمبادرات. استبدال النقاط بجائزة لا يُنقص الترتيب.'
+                : 'تصنيف خاص بهذه المبادرة يعتمد على عدد أيام الحضور فيها (الحضور الكامل = 1 والمتأخر = 0.5).',
             style: AppTypography.verveSubtitle(context),
           ),
         ),
@@ -97,18 +174,27 @@ class StudentRankingsTab extends StatelessWidget {
                     itemBuilder: (context, idx) {
                       final item = rankings[idx];
                       final st = item['student'] as Student;
-                      final score = item['score'] as int;
                       final rank = item['rank'] as int;
-                      final isCurrent = st.id == student.id;
+                      final isCurrent = st.id == widget.student.id;
 
-                      // Rank Color Accents
+                      final String badgeLabel;
+                      if (selectedInitiative == null) {
+                        final score = item['score'] as int;
+                        badgeLabel = '$score نقطة 🪙';
+                      } else {
+                        final present = item['present'] as int;
+                        final late = item['late'] as int;
+                        badgeLabel =
+                            late > 0 ? '$present حضور • $late متأخر' : '$present حضور';
+                      }
+
                       Color? rankColor;
                       if (rank == 1) {
-                        rankColor = const Color(0xFFD97706); // Gold
+                        rankColor = const Color(0xFFD97706);
                       } else if (rank == 2) {
-                        rankColor = const Color(0xFF64748B); // Silver
+                        rankColor = const Color(0xFF64748B);
                       } else if (rank == 3) {
-                        rankColor = const Color(0xFFB45309); // Bronze
+                        rankColor = const Color(0xFFB45309);
                       }
 
                       final rankStr = rank.toString().padLeft(2, '0');
@@ -129,13 +215,10 @@ class StudentRankingsTab extends StatelessWidget {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            // Rank Number (01, 02, 03, ...)
                             SizedBox(
                               width: 48,
                               child: Row(
                                 children: [
-                                  // الرقم + كأس المراكز الثلاثة قد يتجاوزان العرض الثابت
-                                  // مع خطوط أعرض، فيجب أن ينضغط لا أن يفيض.
                                   Flexible(
                                     child: Text(
                                       rankStr,
@@ -144,11 +227,9 @@ class StudentRankingsTab extends StatelessWidget {
                                       overflow: TextOverflow.clip,
                                       style: AppTypography.verveNumber(context)
                                           .copyWith(
-                                            color:
-                                                rankColor ??
+                                            color: rankColor ??
                                                 (isCurrent
-                                                    ? AppColors
-                                                          .terracottaPrimary
+                                                    ? AppColors.terracottaPrimary
                                                     : null),
                                             fontWeight: rank <= 3
                                                 ? FontWeight.bold
@@ -168,16 +249,13 @@ class StudentRankingsTab extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 8),
-
-                            // Student Name & Halaqa
                             Expanded(
                               flex: 3,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     spacing: 6,
                                     runSpacing: 2,
                                     children: [
@@ -199,8 +277,7 @@ class StudentRankingsTab extends StatelessWidget {
                                           backgroundColor: AppColors
                                               .terracottaPrimary
                                               .withValues(alpha: 0.15),
-                                          textColor:
-                                              AppColors.terracottaPrimary,
+                                          textColor: AppColors.terracottaPrimary,
                                         ),
                                     ],
                                   ),
@@ -212,20 +289,18 @@ class StudentRankingsTab extends StatelessWidget {
                                 ],
                               ),
                             ),
-
-                            // Points Badge
                             UnifiedBadge(
-                              label: '$score نقطة 🪙',
+                              label: badgeLabel,
                               backgroundColor: rank <= 3
                                   ? AppColors.gold.withValues(alpha: 0.15)
                                   : (isDarkTheme
-                                        ? Colors.white10
-                                        : const Color(0xFFF1F5F9)),
+                                      ? Colors.white10
+                                      : const Color(0xFFF1F5F9)),
                               textColor: rank <= 3
                                   ? AppColors.goldDark
                                   : (isDarkTheme
-                                        ? Colors.white70
-                                        : AppColors.obsidianEspresso),
+                                      ? Colors.white70
+                                      : AppColors.obsidianEspresso),
                             ),
                           ],
                         ),

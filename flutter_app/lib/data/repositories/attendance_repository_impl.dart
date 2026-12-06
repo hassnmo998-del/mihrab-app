@@ -109,10 +109,27 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
     );
   }
 
+  static String _formatDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static DateTime? _parseDateStr(String s) {
+    final parts = s.split('-');
+    if (parts.length != 3) return null;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
   @override
   Map<String, dynamic> getStudentAttendanceSummary(String studentId) {
+    final now = DateTime.now();
+    final todayDay = DateTime(now.year, now.month, now.day);
+    final todayStr = _formatDate(todayDay);
+
     final records = _localDataSource.attendanceRecords
-        .where((a) => a.studentId == studentId)
+        .where((a) => a.studentId == studentId && a.status != 'unrecorded')
         .toList();
     records.sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
 
@@ -120,7 +137,14 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
     int late = 0;
     int absent = 0;
 
+    final byDate = <String, AttendanceRecord>{};
+    DateTime? earliest;
     for (var r in records) {
+      byDate[r.sessionDate] = r;
+      final parsed = _parseDateStr(r.sessionDate);
+      if (parsed != null && (earliest == null || parsed.isBefore(earliest))) {
+        earliest = parsed;
+      }
       if (r.status == 'present') {
         present++;
       } else if (r.status == 'late') {
@@ -130,17 +154,66 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
       }
     }
 
+    // الأيام المجدولة للحلقة التي لم يُرصد فيها حضور أو غياب تظهر صراحة «لم يرصد»
+    final student = _localDataSource.students.where((s) => s.id == studentId).firstOrNull;
+    final halaqa = student == null
+        ? null
+        : _localDataSource.halaqat.where((h) => h.id == student.halaqaId).firstOrNull;
+    final isScheduledToday = halaqa?.isScheduledToday() ?? false;
+    final timeline = <AttendanceRecord>[...records];
+    int unrecorded = 0;
+
+    if (halaqa != null && halaqa.daysOfWeek.isNotEmpty) {
+      if (earliest != null) {
+        final floor = todayDay.subtract(const Duration(days: 60));
+        final start = earliest.isBefore(floor) ? floor : earliest;
+        for (var d = start; !d.isAfter(todayDay); d = DateTime(d.year, d.month, d.day + 1)) {
+          if (!halaqa.daysOfWeek.contains(d.weekday)) continue;
+          final ds = _formatDate(d);
+          if (!byDate.containsKey(ds)) {
+            unrecorded++;
+            timeline.add(
+              AttendanceRecord(
+                id: '',
+                studentId: studentId,
+                halaqaId: halaqa.id,
+                sessionDate: ds,
+                status: 'unrecorded',
+              ),
+            );
+          }
+        }
+      } else if (isScheduledToday && !byDate.containsKey(todayStr)) {
+        unrecorded = 1;
+        timeline.add(
+          AttendanceRecord(
+            id: '',
+            studentId: studentId,
+            halaqaId: halaqa.id,
+            sessionDate: todayStr,
+            status: 'unrecorded',
+          ),
+        );
+      }
+    }
+    timeline.sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
+
     final total = records.length;
     final rate = total > 0
         ? ((present + late * 0.5) / total * 100).toStringAsFixed(1)
         : '100.0';
+    final todayStatus = byDate[todayStr]?.status ?? 'unrecorded';
 
     return {
       'records': records,
+      'timeline': timeline,
       'total': total,
       'present': present,
       'late': late,
       'absent': absent,
+      'unrecorded': unrecorded,
+      'todayStatus': todayStatus,
+      'isScheduledToday': isScheduledToday,
       'attendanceRate': rate,
     };
   }

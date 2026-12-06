@@ -20,8 +20,24 @@ class OfflineSyncQueueManager {
   /// كي لا يحجز سجل واحد كل ما بعده.
   static int stuckAfter = 20;
 
-  /// هل الخطأ عابر (الشبكة مقطوعة، الخادم مشغول، مهلة)؟ السجل نفسه سليم وسيُقبل
-  /// لاحقاً، فلا يُسقط من الطابور أبداً. غير العابر هو رفض الخادم للسجل ذاته.
+  /// رسائل تقييد الخدمة / تجاوز الحصة / وضع القراءة فقط من بوابة الخادم.
+  static bool _isRestrictionMessage(String text) {
+    final msg = text.toLowerCase();
+    return msg.contains('services restricted') ||
+        msg.contains('service restriction') ||
+        msg.contains('unable to serve requests') ||
+        msg.contains('payment required') ||
+        msg.contains('exceeded_egress_quota') ||
+        msg.contains('exceeded_db_size_quota') ||
+        msg.contains('exceeded_quota') ||
+        (msg.contains('quota') && (msg.contains('exceeded') || msg.contains('used up') || msg.contains('restricted'))) ||
+        msg.contains('read-only transaction') ||
+        msg.contains('read only transaction') ||
+        msg.contains('in a read-only');
+  }
+
+  /// هل الخطأ عابر (الشبكة مقطوعة، الخادم مشغول، تقييد الحصة المؤقت، مهلة)؟ السجل نفسه
+  /// سليم وسيُقبل لاحقاً، فلا يُسقط من الطابور أبداً. غير العابر هو رفض الخادم للسجل ذاته.
   ///
   /// كان كل خطأ يُعدّ ثلاث مرات ثم يُسقط: تعديل أُجري بلا إنترنت يخرج من الطابور بعد
   /// أقل من دقيقة، ثم تحذفه المزامنة من الجهاز حين يعود الاتصال لأنه «غير موجود في
@@ -29,21 +45,59 @@ class OfflineSyncQueueManager {
   static bool isTransientError(Object error) {
     if (error is! PostgrestException) return true;
     final code = (error.code ?? '').trim().toUpperCase();
+    final text = '${error.message} ${error.details ?? ''}';
     // رمز حالة HTTP (ثلاثة أرقام). رموز PostgreSQL خمسة محارف وقد تكون كلها أرقاماً.
     final status = code.length <= 3 ? int.tryParse(code) : null;
     if (status != null) {
-      return status >= 500 || status == 0 || status == 401 || status == 408 || status == 429;
+      if (status >= 500 ||
+          status == 0 ||
+          status == 401 ||
+          status == 402 ||
+          status == 408 ||
+          status == 429) {
+        return true;
+      }
+      if (status == 403 && _isRestrictionMessage(text)) return true;
+      return false;
     }
     // PostgREST: تعذّر الاتصال بقاعدة البيانات، انتهاء صلاحية الرمز
     if (const {'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003', 'PGRST301', 'PGRST302'}.contains(code)) {
       return true;
     }
-    // PostgreSQL: انقطاع اتصال، موارد غير كافية، تعارض مؤقت، إلغاء بمهلة، إيقاف الخادم
-    return code.startsWith('08') ||
+    // PostgreSQL: وضع القراءة فقط (25006)، انقطاع اتصال، موارد غير كافية، تعارض مؤقت،
+    // إلغاء بمهلة، إيقاف الخادم
+    if (code == '25006' ||
+        code.startsWith('08') ||
         code.startsWith('53') ||
         code.startsWith('57') ||
         code.startsWith('40') ||
-        code.startsWith('XX');
+        code.startsWith('XX')) {
+      return true;
+    }
+    if (code.isEmpty && _isRestrictionMessage(text)) return true;
+    return false;
+  }
+
+  /// خطأ عام على مستوى الخادم/المشروع كله (تقييد الحصة 402، وضع القراءة فقط 25006،
+  /// تحديد المعدل 429، خدمة غير متاحة 503): التخطي إلى العنصر التالي في الطابور مضمون
+  /// الفشل ويهدر طلبات الخادم، فتتوقف الجولة فوراً مع إبقاء كل العناصر بترتيبها.
+  static bool isServerWideTransientError(Object error) {
+    if (error is! PostgrestException) return true;
+    final code = (error.code ?? '').trim().toUpperCase();
+    final text = '${error.message} ${error.details ?? ''}';
+    if (code == '402' || code == '429' || code == '503' || code == '25006') {
+      return true;
+    }
+    return _isRestrictionMessage(text);
+  }
+
+  /// هل سُجِّل هذا العنصر في `sync_rejected_log` بالخطأ بسبب تقييد الحصة (402) أو
+  /// وضع القراءة فقط (25006) من نسخة أقدم لم تعدّه خطأً عابراً؟
+  static bool _isRecoverableQuotaRejection(String errorText) {
+    if (RegExp(r'\bcode:\s*(402|25006)\b', caseSensitive: false).hasMatch(errorText)) {
+      return true;
+    }
+    return _isRestrictionMessage(errorText);
   }
 
   final List<Map<String, dynamic>> _pendingSyncQueue = [];
@@ -55,7 +109,9 @@ class OfflineSyncQueueManager {
   /// Whether the queue is currently dispatching operations
   bool get isProcessingQueue => _isProcessingQueue;
 
-  /// Loads pending sync queue from local SharedPreferences
+  /// Loads pending sync queue from local SharedPreferences and automatically
+  /// rescues any items mistakenly dropped into `sync_rejected_log` by older app
+  /// builds during temporary Supabase quota/read-only restrictions (HTTP 402 / 25006).
   Future<void> loadQueue() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -64,12 +120,73 @@ class OfflineSyncQueueManager {
         final List list = jsonDecode(str);
         _pendingSyncQueue.clear();
         for (var item in list) {
-          if (item is Map<String, dynamic>) {
-            _pendingSyncQueue.add(item);
+          if (item is Map) {
+            _pendingSyncQueue.add(Map<String, dynamic>.from(item));
           }
         }
       }
+      await _rescueQuotaRejectedItems(prefs);
     } catch (_) {}
+  }
+
+  /// يعيد إلى الطابور أي سجل أُسقط سابقاً في `sync_rejected_log` فقط لأن الخادم كان
+  /// مقيَّداً (402) أو للقراءة فقط (25006)، دون إحياء صف حُذف لاحقاً ودون استبدال
+  /// تعديل أحدث ينتظر في الطابور.
+  Future<void> _rescueQuotaRejectedItems(SharedPreferences prefs) async {
+    final raw = prefs.getString(rejectedKey);
+    if (raw == null || raw.isEmpty) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! List || decoded.isEmpty) return;
+
+    final remaining = <dynamic>[];
+    final rescued = <Map<String, dynamic>>[];
+
+    for (final entry in decoded) {
+      if (entry is! Map) {
+        remaining.add(entry);
+        continue;
+      }
+      final err = '${entry['error'] ?? ''}';
+      final table = entry['table'];
+      final action = entry['action'];
+      final data = entry['data'];
+      if (!_isRecoverableQuotaRejection(err) ||
+          table is! String ||
+          action is! String ||
+          data is! Map) {
+        remaining.add(entry);
+        continue;
+      }
+      final id = entry['id']?.toString() ?? data['id']?.toString();
+      // لا تُحيِ صفاً له أمر حذف أحدث في الطابور، ولا تكتب فوق تعديل أحدث منتظر
+      if (id != null && id.isNotEmpty) {
+        if (isPendingDelete(table, id)) continue;
+        if (action != 'delete' && isPendingUpsert(table, id)) continue;
+      }
+      rescued.add({
+        'table': table,
+        'action': action,
+        'data': Map<String, dynamic>.from(data),
+        'id': id,
+        'queued_at': entry['at']?.toString() ?? DateTime.now().toIso8601String(),
+      });
+    }
+
+    if (rescued.isEmpty && remaining.length == decoded.length) return;
+
+    if (rescued.isNotEmpty) {
+      // العناصر المستعادة أقدم زمنياً من المنتظرة حالياً، فتُوضع قبلها بترتيبها الأصلي
+      _pendingSyncQueue.insertAll(0, rescued);
+      await prefs.setString(queueKey, jsonEncode(_pendingSyncQueue));
+      debugPrint(
+        '🔄 SyncQueue rescued ${rescued.length} item(s) previously dropped during quota/read-only restriction.',
+      );
+    }
+    if (remaining.isEmpty) {
+      await prefs.remove(rejectedKey);
+    } else {
+      await prefs.setString(rejectedKey, jsonEncode(remaining));
+    }
   }
 
   /// Persists current sync queue to SharedPreferences
@@ -188,11 +305,13 @@ class OfflineSyncQueueManager {
         } catch (e) {
           debugPrint('⚠️ SyncQueue error processing table ${item['table']}: $e');
           if (isTransientError(e)) {
-            // لا إنترنت أو الخادم مشغول: يبقى العنصر وما بعده بترتيبهم للمحاولة التالية
+            // لا إنترنت أو الخادم مشغول/مقيَّد: يبقى العنصر وما بعده بترتيبهم للمحاولة التالية
             final retries = (item['retry_count'] as int? ?? 0) + 1;
             item['retry_count'] = retries;
-            if (e is PostgrestException && retries >= stuckAfter) {
-              // الخادم يردّ بخطأ على هذا السجل منذ مدة: يبقى في الطابور ولا يحجز غيره
+            if (!isServerWideTransientError(e) &&
+                e is PostgrestException &&
+                retries >= stuckAfter) {
+              // الخادم يردّ بخطأ على هذا السجل وحده منذ مدة: يبقى في الطابور ولا يحجز غيره
               heldRows.add(rowKey);
               continue;
             }

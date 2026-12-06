@@ -64,6 +64,10 @@ class ScopeReconciler {
           drop(ds.pointsLogs, (x) => x.id);
         case 'event_questions':
           drop(ds.eventQuestions, (x) => x.id);
+        case 'initiatives':
+          drop(ds.initiatives, (x) => x.id);
+        case 'initiative_attendance':
+          drop(ds.initiativeAttendanceRecords, (x) => x.id);
       }
     }
     return removed;
@@ -129,6 +133,9 @@ class ScopeReconciler {
     prune(ds.rewards, 'rewards', (x) => x.id, (x) => scope.contains(x.mosqueId));
     prune(ds.redemptions, 'reward_redemptions', (x) => x.id, (x) => scope.contains(x.mosqueId));
     prune(ds.recitationTracks, 'recitation_tracks', (x) => x.id, (x) => scope.contains(x.mosqueId));
+    if (rows.containsKey('initiatives')) {
+      prune(ds.initiatives, 'initiatives', (x) => x.id, (x) => scope.contains(x.mosqueId));
+    }
 
     // ما يتبع الطالب أو الدرس يُحكم عليه بعد أن استقرّت قوائم الطلاب والدروس
     final studentIds = {for (final s in ds.students) s.id};
@@ -136,7 +143,19 @@ class ScopeReconciler {
       for (final e in ds.communityEvents)
         if (scope.contains(e.mosqueId)) e.id,
     };
+    final initiativeIds = {
+      for (final i in ds.initiatives)
+        if (scope.contains(i.mosqueId)) i.id,
+    };
     prune(ds.attendanceRecords, 'attendance', (x) => x.id, (x) => studentIds.contains(x.studentId));
+    if (rows.containsKey('initiative_attendance')) {
+      prune(
+        ds.initiativeAttendanceRecords,
+        'initiative_attendance',
+        (x) => x.id,
+        (x) => studentIds.contains(x.studentId) && initiativeIds.contains(x.initiativeId),
+      );
+    }
     prune(ds.memorizationRecords, 'memorization_records', (x) => x.id, (x) => studentIds.contains(x.studentId));
     prune(ds.subjectRecitationRecords, 'subject_recitation_records', (x) => x.id, (x) => studentIds.contains(x.studentId));
     prune(ds.pointsLogs, 'points_logs', (x) => x.id, (x) => studentIds.contains(x.studentId));

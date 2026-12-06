@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_app/data/datasources/datasources.dart';
 import 'package:flutter_app/models/models.dart';
+import 'package:flutter_app/services/data_service.dart';
 import 'package:flutter_app/services/sync/scaled_sync_engine.dart';
 import 'package:flutter_app/services/sync/scope_reconciler.dart';
 import 'package:flutter_app/services/sync/sync_scope.dart';
@@ -563,6 +564,65 @@ void main() {
       );
       expect(ds.communityEvents.map((e) => e.id), ['ev-far']);
       expect(ds.mosques.map((m) => m.id).toSet(), {'m1', 'far'});
+    });
+  });
+
+  group('توقيت المزامنة الدورية والإيقاف في الخلفية (توفير استهلاك Supabase)', () {
+    test('مهلة المزامنة بالنطاق 3 دقائق + تشتيت، وتتراجع تدريجياً حتى 10 دقائق عند التعثّر', () {
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: true, consecutiveFailures: 0, jitterOffset: 0),
+        180,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: true, consecutiveFailures: 0, jitterOffset: 30),
+        210,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: true, consecutiveFailures: 1, jitterOffset: 0),
+        360,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: true, consecutiveFailures: 2, jitterOffset: 0),
+        600,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: true, consecutiveFailures: 10, jitterOffset: 15),
+        615,
+      );
+    });
+
+    test('مهلة الطريقة الاحتياطية دقيقة + تشتيت مع تراجع عند التعثّر', () {
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: false, consecutiveFailures: 0, jitterOffset: 0),
+        60,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: false, consecutiveFailures: 1, jitterOffset: 5),
+        125,
+      );
+      expect(
+        DataService.computeAutoSyncSeconds(scaled: false, consecutiveFailures: 4, jitterOffset: 0),
+        480,
+      );
+    });
+
+    test('الانتقال إلى الخلفية يوقف مؤقت المزامنة فوراً، والعودة تُعيده', () async {
+      SharedPreferences.setMockInitialValues({});
+      final data = DataService();
+      addTearDown(data.stopRealtimeSubscription);
+      await data.init();
+
+      expect(data.isForeground, isTrue);
+      data.setAppForeground(false);
+      expect(data.isForeground, isFalse);
+      expect(data.isAutoSyncScheduled, isFalse);
+
+      // إغلاق متكرر لا يسبب خطأ
+      data.setAppForeground(false);
+      expect(data.isAutoSyncScheduled, isFalse);
+
+      data.setAppForeground(true);
+      expect(data.isForeground, isTrue);
     });
   });
 }

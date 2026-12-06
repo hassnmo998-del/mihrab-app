@@ -92,7 +92,9 @@ begin
   foreach t in array array['mosques','sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
     execute format('alter table public.%I add column if not exists updated_at
                     timestamptz not null default clock_timestamp()', t);
     execute format('drop trigger if exists sync_touch on public.%I', t);
@@ -141,7 +143,9 @@ begin
   foreach t in array array['mosques','sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
     execute format('drop trigger if exists sync_log_delete on public.%I', t);
     execute format('create trigger sync_log_delete after delete on public.%I
                     for each row execute function public.sync_log_delete()', t);
@@ -158,7 +162,9 @@ begin
   foreach t in array array['sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
     execute format('create index if not exists %I on public.%I (mosque_id, updated_at, id)',
                    t || '_sync_idx', t);
   end loop;
@@ -227,7 +233,9 @@ begin
   foreach v_t in array array['sheikhs','halaqat','students','community_events',
       'memorization_records','attendance','messages','competitions','intensive_courses',
       'trips','rewards','reward_redemptions','recitation_tracks',
-      'subject_recitation_records','points_logs','event_questions'] loop
+      'subject_recitation_records','points_logs','event_questions',
+      'initiatives','initiative_attendance'] loop
+    if to_regclass('public.' || v_t) is null then continue; end if;
     execute format('select exists (select 1 from public.%I
                      where mosque_id = any ($1) and ($2 is null or updated_at >= $2))', v_t)
       into v_has using p_mosque_ids, v_since;

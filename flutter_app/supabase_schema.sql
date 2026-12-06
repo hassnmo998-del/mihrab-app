@@ -380,3 +380,67 @@ exception
   when duplicate_object then null;
   when undefined_object then null;
 end $$;
+
+-- 19. جدول المبادرات
+create table if not exists initiatives (
+  id text primary key,
+  mosque_id text not null references mosques(id) on delete cascade,
+  name text not null,
+  description text,
+  is_open_ended boolean not null default true,
+  start_date timestamptz,
+  end_date timestamptz,
+  days_of_week jsonb not null default '[6,7,1,2,3,4,5]'::jsonb,
+  timing_type text not null default 'prayer_linked',
+  prayer_name text,
+  prayer_relation text not null default 'at',
+  custom_start_time text,
+  custom_end_time text,
+  sheikh_ids jsonb not null default '[]'::jsonb,
+  halaqa_ids jsonb not null default '[]'::jsonb,
+  student_ids jsonb not null default '[]'::jsonb,
+  enable_attendance_points boolean not null default false,
+  present_points int not null default 5,
+  late_points int not null default 2,
+  absent_points int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default clock_timestamp()
+);
+
+-- 20. جدول حضور المبادرات (معزول تماماً عن جدول attendance)
+create table if not exists initiative_attendance (
+  id text primary key,
+  mosque_id text not null references mosques(id) on delete cascade,
+  initiative_id text not null references initiatives(id) on delete cascade,
+  student_id text not null references students(id) on delete cascade,
+  halaqa_id text,
+  session_date text not null,
+  status text not null default 'present',
+  points_earned int not null default 0,
+  notes text,
+  recorded_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default clock_timestamp()
+);
+
+alter table initiatives enable row level security;
+alter table initiative_attendance enable row level security;
+create policy "Allow all operations for anon" on initiatives for all using (true) with check (true);
+create policy "Allow all operations for anon" on initiative_attendance for all using (true) with check (true);
+
+do $$
+begin
+  alter publication supabase_realtime add table initiatives;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table initiative_attendance;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;

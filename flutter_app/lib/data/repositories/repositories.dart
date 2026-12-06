@@ -14,3 +14,4 @@ export 'community_events_repository_impl.dart';
 export 'messages_repository_impl.dart';
 export 'executive_overview_repository_impl.dart';
 export 'mosque_repository_impl.dart';
+export 'initiatives_repository_impl.dart';

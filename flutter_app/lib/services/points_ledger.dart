@@ -12,6 +12,7 @@ class PointsLedger {
   /// صرف الجوائز: يُنقص الرصيد ولا يُنقص ما اكتسبه الطالب.
   static const String rewardCategory = 'reward';
   static const String attendanceCategory = 'attendance';
+  static const String initiativeAttendanceCategory = 'initiative_attendance';
 
   /// رصيد كل طالب: مجموع حركاته كلها (المكتسب ناقص المصروف والمخصوم).
   static Map<String, int> balances(Iterable<PointsLog> logs) {
@@ -55,4 +56,37 @@ class PointsLedger {
   }
 
   static String attendanceReasonPrefix(String sessionDate) => 'حضور جلسة $sessionDate';
+
+  /// معرّف سجل حضور الطالب في مبادرة في يوم محدد: ثابت على كل الأجهزة، فلا
+  /// يتكرر السجل حتى لو رصده شخصان أو أعيد الرصد بلا إنترنت.
+  static String initiativeAttendanceRecordId(
+    String initiativeId,
+    String studentId,
+    String sessionDate,
+  ) =>
+      'iatt-$initiativeId-$studentId-$sessionDate';
+
+  /// معرّف حركة نقاط حضور المبادرة في ذلك اليوم: حركة واحدة تُعدَّل أو تُصفَّر
+  /// ولا تُحذف أبداً، وتدخل تلقائياً في الرصيد والترتيب العام.
+  static String initiativeAttendanceLogId(
+    String initiativeId,
+    String studentId,
+    String sessionDate,
+  ) =>
+      'pts-init-$initiativeId-$studentId-$sessionDate';
+
+  static String initiativeAttendanceReason(
+    String initiativeName,
+    String sessionDate,
+    String status,
+  ) {
+    final label = switch (status) {
+      'present' => 'حضور نظامي',
+      'late' => 'حضور متأخر',
+      'excused' => 'غياب بعذر',
+      'unrecorded' => 'تم إلغاء الرصد',
+      _ => 'غياب',
+    };
+    return 'حضور مبادرة $initiativeName • $sessionDate ($label)';
+  }
 }

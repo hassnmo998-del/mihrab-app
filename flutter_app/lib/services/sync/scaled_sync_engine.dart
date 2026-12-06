@@ -25,7 +25,16 @@ const List<String> kScopedSyncTables = [
   'subject_recitation_records',
   'points_logs',
   'event_questions',
+  'initiatives',
+  'initiative_attendance',
 ];
+
+/// جداول مضافة بترقية مستقلة: إن لم تكن قد أُنشئت على الخادم بعد (لم ترد في
+/// `sync_changes`) تُتخطّى بأمان دون تعطيل مزامنة بقية الجداول أو حذف المحلي.
+const Set<String> kOptionalScopedSyncTables = {
+  'initiatives',
+  'initiative_attendance',
+};
 
 /// صف محذوف في السحابة (شاهد حذف).
 class SyncTombstone {
@@ -44,11 +53,16 @@ class SyncProbe {
   /// الشواهد أكثر مما يتّسع له الرد: يلزم جلب أساسي كامل بدل الاعتماد عليها.
   final bool tombstonesMore;
 
+  /// أسماء الجداول التي وردت في مفتاح `changed` من الخادم (سواء true أو false).
+  /// يُعرف منها إن كانت الجداول الاختيارية (مثل المبادرات) قد أُنشئت على الخادم.
+  final Set<String>? knownTables;
+
   const SyncProbe({
     required this.serverNow,
     required this.changedTables,
     required this.tombstones,
     required this.tombstonesMore,
+    this.knownTables,
   });
 }
 
@@ -105,11 +119,16 @@ class SyncCursor {
   /// متى حُفظ المؤشر.
   final DateTime savedAt;
 
+  /// الجداول الاختيارية التي كانت مفعّلة في الخادم عند حفظ هذا المؤشر؛ ظهور جدول
+  /// جديد لاحقاً يفرض جلبه مرة كاملة حتى لا تفوت صفوف أُنشئت قبل التحديث.
+  final Set<String> syncedOptionalTables;
+
   const SyncCursor({
     required this.scopeKey,
     required this.serverNow,
     required this.baselineAt,
     required this.savedAt,
+    this.syncedOptionalTables = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -117,6 +136,8 @@ class SyncCursor {
         'server_now': serverNow,
         'baseline_at': baselineAt.toIso8601String(),
         'saved_at': savedAt.toIso8601String(),
+        if (syncedOptionalTables.isNotEmpty)
+          'optional_tables': syncedOptionalTables.toList()..sort(),
       };
 
   static SyncCursor? fromJson(Object? raw) {
@@ -128,11 +149,14 @@ class SyncCursor {
     if (scope is! String || serverNow is! String || baseline == null || saved == null) {
       return null;
     }
+    final optRaw = raw['optional_tables'];
+    final opt = optRaw is List ? {for (final x in optRaw) '$x'} : const <String>{};
     return SyncCursor(
       scopeKey: scope,
       serverNow: serverNow,
       baselineAt: baseline,
       savedAt: saved,
+      syncedOptionalTables: opt,
     );
   }
 }
@@ -281,9 +305,30 @@ class ScaledSyncEngine {
 
     final sinceForRows = baseline ? null : _withOverlap(cursor!.serverNow);
 
-    final tables = baseline
+    final activeTables = probe.knownTables == null
         ? kScopedSyncTables
-        : kScopedSyncTables.where(probe.changedTables.contains).toList();
+        : kScopedSyncTables
+            .where((t) =>
+                !kOptionalScopedSyncTables.contains(t) ||
+                probe.knownTables!.contains(t))
+            .toList();
+
+    final availableOptional = <String>{
+      if (probe.knownTables != null)
+        for (final t in kOptionalScopedSyncTables)
+          if (probe.knownTables!.contains(t)) t,
+    };
+    final newlyAvailableOptional = (baseline || probe.knownTables == null)
+        ? const <String>{}
+        : availableOptional.difference(cursor?.syncedOptionalTables ?? const {});
+
+    final tables = baseline
+        ? activeTables
+        : activeTables
+            .where((t) =>
+                probe.changedTables.contains(t) ||
+                newlyAvailableOptional.contains(t))
+            .toList();
 
     final fetchMosques = baseline ||
         probe.changedTables.contains('mosques') ||
@@ -305,7 +350,13 @@ class ScaledSyncEngine {
     for (var i = 0; i < jobs.length; i += _parallel) {
       final batch = jobs.skip(i).take(_parallel).toList();
       final results = await Future.wait(
-        batch.map((j) => remote.fetchTable(j.$1, j.$2, since: sinceForRows)),
+        batch.map(
+          (j) => remote.fetchTable(
+            j.$1,
+            j.$2,
+            since: newlyAvailableOptional.contains(j.$1) ? null : sinceForRows,
+          ),
+        ),
       );
       for (var k = 0; k < batch.length; k++) {
         final r = results[k];
@@ -335,7 +386,7 @@ class ScaledSyncEngine {
     // جلب أساسي: كل جدول مطلوب يجب أن يظهر في الخريطة ولو فارغاً، فالغياب هنا يعني
     // «لا شيء في السحابة» ويُحذف به ما بقي محلياً.
     if (baseline && complete) {
-      for (final t in kScopedSyncTables) {
+      for (final t in activeTables) {
         rows.putIfAbsent(t, () => []);
       }
     }
@@ -353,6 +404,7 @@ class ScaledSyncEngine {
           serverNow: probe.serverNow,
           baselineAt: baseline ? now : cursor!.baselineAt,
           savedAt: now,
+          syncedOptionalTables: availableOptional,
         ),
       ),
     );

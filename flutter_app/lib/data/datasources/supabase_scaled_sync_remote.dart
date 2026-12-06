@@ -43,9 +43,12 @@ class SupabaseScaledSyncRemote implements ScaledSyncRemote {
       throw const FormatException('sync_changes: missing server_now');
     }
     final changed = <String>{};
+    Set<String>? known;
     final rawChanged = raw['changed'];
     if (rawChanged is Map) {
+      known = <String>{};
       rawChanged.forEach((k, v) {
+        known!.add('$k');
         if (v == true) changed.add('$k');
       });
     }
@@ -63,6 +66,7 @@ class SupabaseScaledSyncRemote implements ScaledSyncRemote {
       changedTables: changed,
       tombstones: tombs,
       tombstonesMore: raw['tombstones_more'] == true,
+      knownTables: known,
     );
   }
 

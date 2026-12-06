@@ -10,6 +10,7 @@ import 'admin/tabs/admin_halaqat_tab.dart';
 import 'admin/tabs/admin_students_tab.dart';
 import 'admin/tabs/admin_messages_tab.dart';
 import 'admin/tabs/admin_courses_tab.dart';
+import 'admin/tabs/admin_initiatives_tab.dart';
 import 'admin/tabs/admin_trips_tab.dart';
 import 'admin/tabs/admin_tracks_tab.dart';
 import 'admin/tabs/admin_rewards_tab.dart';
@@ -32,7 +33,7 @@ class _MosqueAdminScreenState extends State<MosqueAdminScreen> with SingleTicker
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 11, vsync: this);
+    _tabController = TabController(length: 12, vsync: this);
   }
 
   @override
@@ -111,6 +112,7 @@ class _MosqueAdminScreenState extends State<MosqueAdminScreen> with SingleTicker
                     Tab(icon: Icon(Icons.person_search), text: 'إدارة الطلاب'),
                     Tab(icon: Icon(Icons.mail_outline), text: 'رسائل وتواصل الطلاب'),
                     Tab(icon: Icon(Icons.workspace_premium), text: 'الدورات الاستثنائية'),
+                    Tab(icon: Icon(Icons.flag_rounded), text: 'المبادرات'),
                     Tab(icon: Icon(Icons.directions_bus_rounded), text: 'رحلات وأنشطة المسجد'),
                     Tab(icon: Icon(Icons.auto_stories), text: 'المناهج والمتون'),
                     Tab(icon: Icon(Icons.card_giftcard), text: 'بنك الجوائز'),
@@ -131,6 +133,7 @@ class _MosqueAdminScreenState extends State<MosqueAdminScreen> with SingleTicker
             AdminStudentsTab(mosque: mosque, students: students, halaqat: halaqat, isDark: isDark),
             AdminMessagesTab(mosque: mosque, isDark: isDark),
             AdminCoursesTab(mosque: mosque, sheikhs: sheikhs, halaqat: halaqat, allStudents: students, isDark: isDark),
+            AdminInitiativesTab(mosque: mosque, sheikhs: sheikhs, halaqat: halaqat, allStudents: students, isDark: isDark),
             AdminTripsTab(mosque: mosque, halaqat: halaqat, students: students, sheikhs: sheikhs, isDark: isDark),
             AdminTracksTab(mosque: mosque, isDark: isDark),
             AdminRewardsTab(mosque: mosque, isDark: isDark),

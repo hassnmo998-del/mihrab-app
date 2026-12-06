@@ -47,6 +47,24 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
         .getIntensiveCourses()
         .where((c) => branchMosqueIds.contains(c.mosqueId))
         .toList();
+    final initiatives = data
+        .getInitiatives()
+        .where((i) =>
+            branchMosqueIds.contains(i.mosqueId) &&
+            (_selectedMosqueId == 'all' || i.mosqueId == _selectedMosqueId))
+        .toList();
+    final mosqueNameById = {for (final m in mosques) m.id: m.name};
+    const initPrefix = 'init:';
+    final isInitiativeRank = _selectedCourseId.startsWith(initPrefix);
+    final selectedInitId = isInitiativeRank ? _selectedCourseId.substring(initPrefix.length) : null;
+    if (isInitiativeRank && !initiatives.any((i) => i.id == selectedInitId)) {
+      _selectedCourseId = 'all';
+    }
+    final activeInit = _selectedCourseId.startsWith(initPrefix)
+        ? initiatives
+            .where((i) => i.id == _selectedCourseId.substring(initPrefix.length))
+            .firstOrNull
+        : null;
     
     // تم فك القيد: الآن نجلب الحلقات حتى لو كان "جميع المساجد" مختاراً
     final halaqat = data.getHalaqat(
@@ -79,16 +97,23 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
       filterEnd = _endDate;
     }
 
-    final rankings = data.getRankings(
-      mosqueId: _selectedMosqueId,
-      halaqaId: _selectedHalaqaId,
-      gender: widget.gender,
-      courseId: _selectedCourseId == 'all' ? null : _selectedCourseId,
-      startDate: filterStart,
-      endDate: filterEnd,
-    );
+    final rankings = activeInit != null
+        ? data.getInitiativeRankings(
+            initiativeId: activeInit.id,
+            halaqaId: _selectedHalaqaId == 'all' ? null : _selectedHalaqaId,
+            startDate: filterStart,
+            endDate: filterEnd,
+          )
+        : data.getRankings(
+            mosqueId: _selectedMosqueId,
+            halaqaId: _selectedHalaqaId,
+            gender: widget.gender,
+            courseId: _selectedCourseId == 'all' ? null : _selectedCourseId,
+            startDate: filterStart,
+            endDate: filterEnd,
+          );
 
-    final selectedCourse = _selectedCourseId != 'all'
+    final selectedCourse = (_selectedCourseId != 'all' && activeInit == null)
         ? courses.firstWhere(
           (c) => c.id == _selectedCourseId,
       orElse: () => IntensiveCourse(
@@ -131,6 +156,20 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
                 overflow: TextOverflow.ellipsis,
               ),
             )),
+            ...initiatives.map((init) {
+              final mName = mosqueNameById[init.mosqueId];
+              final label = mName != null && _selectedMosqueId == 'all'
+                  ? '🚩 مبادرة: ${init.name} ($mName) — بالحضور'
+                  : '🚩 مبادرة: ${init.name} — بالحضور';
+              return DropdownMenuItem(
+                value: '$initPrefix${init.id}',
+                child: Text(
+                  label,
+                  style: AppTypography.bodyRegular(context, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }),
           ],
           onChanged: (val) => setState(() => _selectedCourseId = val ?? 'all'),
         ),
@@ -262,8 +301,17 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
         ),
         const SizedBox(height: 10),
 
-        // Course Info Note
-        if (selectedCourse != null) ...[
+        // Course / Initiative Info Note
+        if (activeInit != null) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Text(
+              'تصنيف خاص بمبادرة: "${activeInit.name}" • يُرتَّب الطلاب وفق عدد أيام الحضور في المبادرة (الحضور الكامل = 1 والمتأخر = 0.5).',
+              style: AppTypography.bodyRegular(context, color: AppColors.terracottaPrimary, fontSize: 12),
+            ),
+          ),
+          const SizedBox(height: 6),
+        ] else if (selectedCourse != null) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
             child: Text(
@@ -298,7 +346,8 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
               : ListView(
             children: [
               // Open Minimalist Podium
-              if (rankings.isNotEmpty) _buildPodium(context, rankings, isDarkTheme),
+              if (rankings.isNotEmpty)
+                _buildPodium(context, rankings, isDarkTheme, isAttendanceMode: activeInit != null),
               const SizedBox(height: 12),
               Divider(height: 1, thickness: 0.8, color: dividerColor),
               const SizedBox(height: 8),
@@ -315,6 +364,14 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
                   final score = item['score'] as int;
                   final rank = item['rank'] as int;
                   final rankStr = rank.toString().padLeft(2, '0');
+                  final String scoreLabel;
+                  if (activeInit != null) {
+                    final present = (item['present'] as int?) ?? score;
+                    final late = (item['late'] as int?) ?? 0;
+                    scoreLabel = late > 0 ? '$present حضور • $late متأخر' : '$present حضور';
+                  } else {
+                    scoreLabel = '$score نقطة 🪙';
+                  }
 
                   Color? rankColor;
                   if (rank == 1) {
@@ -382,7 +439,7 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
 
                         // Score Badge
                         UnifiedBadge(
-                          label: '$score نقطة 🪙',
+                          label: scoreLabel,
                           backgroundColor: rank <= 3
                               ? AppColors.gold.withValues(alpha: 0.15)
                               : (isDarkTheme ? Colors.white10 : const Color(0xFFF1F5F9)),
@@ -403,7 +460,12 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
   }
 
   // Top 3 Podium (Verve Editorial Style)
-  Widget _buildPodium(BuildContext context, List<Map<String, dynamic>> rankings, bool isDark) {
+  Widget _buildPodium(
+    BuildContext context,
+    List<Map<String, dynamic>> rankings,
+    bool isDark, {
+    bool isAttendanceMode = false,
+  }) {
     final top1 = rankings.isNotEmpty ? rankings[0] : null;
     final top2 = rankings.length > 1 ? rankings[1] : null;
     final top3 = rankings.length > 2 ? rankings[2] : null;
@@ -421,19 +483,19 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
         children: [
           // Rank 2 (Silver)
           if (top2 != null)
-            Expanded(child: _buildPodiumStep(context, top2, rank: 2, height: 85, medalColor: const Color(0xFF64748B), medalEmoji: '🥈', isDark: isDark))
+            Expanded(child: _buildPodiumStep(context, top2, rank: 2, height: 85, medalColor: const Color(0xFF64748B), medalEmoji: '🥈', isDark: isDark, isAttendanceMode: isAttendanceMode))
           else
             const Expanded(child: SizedBox()),
 
           // Rank 1 (Gold)
           if (top1 != null)
-            Expanded(child: _buildPodiumStep(context, top1, rank: 1, height: 110, medalColor: const Color(0xFFD97706), medalEmoji: '🥇', isDark: isDark))
+            Expanded(child: _buildPodiumStep(context, top1, rank: 1, height: 110, medalColor: const Color(0xFFD97706), medalEmoji: '🥇', isDark: isDark, isAttendanceMode: isAttendanceMode))
           else
             const Expanded(child: SizedBox()),
 
           // Rank 3 (Bronze)
           if (top3 != null)
-            Expanded(child: _buildPodiumStep(context, top3, rank: 3, height: 70, medalColor: const Color(0xFFB45309), medalEmoji: '🥉', isDark: isDark))
+            Expanded(child: _buildPodiumStep(context, top3, rank: 3, height: 70, medalColor: const Color(0xFFB45309), medalEmoji: '🥉', isDark: isDark, isAttendanceMode: isAttendanceMode))
           else
             const Expanded(child: SizedBox()),
         ],
@@ -449,9 +511,13 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
         required Color medalColor,
         required String medalEmoji,
         required bool isDark,
+        bool isAttendanceMode = false,
       }) {
     final st = item['student'] as Student;
     final score = item['score'] as int;
+    final podiumScoreText = isAttendanceMode
+        ? '${(item['present'] as int?) ?? score} حضور'
+        : '$score ن';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -499,7 +565,7 @@ class _CompetitionLeaderboardTabState extends State<CompetitionLeaderboardTab> {
           textAlign: TextAlign.center,
         ),
         Text(
-          '$score ن',
+          podiumScoreText,
           style: AppTypography.bodyRegular(
             context,
             color: medalColor,

@@ -74,15 +74,121 @@ void main() {
       expect(transient(const PostgrestException(message: 'Bad Gateway', code: '502')), isTrue);
       expect(transient(const PostgrestException(message: 'Service Unavailable', code: '503')), isTrue);
       expect(transient(const PostgrestException(message: 'Too Many Requests', code: '429')), isTrue);
+      expect(transient(const PostgrestException(message: 'Payment Required: Services restricted', code: '402')), isTrue);
+      expect(transient(const PostgrestException(message: 'cannot execute INSERT in a read-only transaction', code: '25006')), isTrue);
+      expect(transient(const PostgrestException(message: 'Your project is unable to serve requests: exceeded_egress_quota', code: '403')), isTrue);
+      expect(transient(const PostgrestException(message: 'Services restricted due to quota', code: '')), isTrue);
       expect(transient(const PostgrestException(message: 'JWT expired', code: 'PGRST301')), isTrue);
       expect(transient(const PostgrestException(message: 'no connection to db', code: 'PGRST000')), isTrue);
       expect(transient(const PostgrestException(message: 'too many connections', code: '53300')), isTrue);
       expect(transient(const PostgrestException(message: 'statement timeout', code: '57014')), isTrue);
 
       expect(transient(const PostgrestException(message: 'Bad Request', code: '400')), isFalse);
+      expect(transient(const PostgrestException(message: 'Forbidden', code: '403')), isFalse);
       expect(transient(const PostgrestException(message: 'unknown column', code: 'PGRST204')), isFalse);
       expect(transient(const PostgrestException(message: 'null value', code: '23502')), isFalse);
       expect(transient(const PostgrestException(message: 'row-level security', code: '42501')), isFalse);
+    });
+
+    test('تقييد حصة الخادم (402) لا يُسقط النقاط ولا يُغرق الخادم ببقية الطابور', () async {
+      final queue = OfflineSyncQueueManager();
+      final remote = ScriptedRemote()
+        ..failure = const PostgrestException(message: 'Services restricted', code: '402');
+      queue.queueSync(table: 'points_logs', action: 'upsert', data: {'id': 'p1', 'points': 10});
+      queue.queueSync(table: 'points_logs', action: 'upsert', data: {'id': 'p2', 'points': 20});
+      queue.queueSync(table: 'points_logs', action: 'upsert', data: {'id': 'p3', 'points': 30});
+
+      const rounds = 30; // يتجاوز stuckAfter=20
+      for (var attempt = 0; attempt < rounds; attempt++) {
+        await queue.processQueue(remote);
+      }
+
+      // كل العناصر محفوظة بترتيبها، ولم يرسل الخادم إلا محاولة واحدة في كل جولة لا ثلاثاً
+      expect(queue.pendingQueue, hasLength(3));
+      expect(remote.attempts, rounds);
+      expect(await OfflineSyncQueueManager.rejectedLog(), isEmpty);
+
+      remote.failure = null;
+      await queue.processQueue(remote);
+      expect(queue.pendingQueue, isEmpty);
+      expect(remote.uploaded, ['upsert:points_logs:p1', 'upsert:points_logs:p2', 'upsert:points_logs:p3']);
+    });
+
+    test('loadQueue ينقذ تلقائياً النقاط التي أُسقطت سابقاً في سجل المرفوضات بسبب 402 أو 25006', () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        OfflineSyncQueueManager.queueKey,
+        jsonEncode([
+          {
+            'table': 'points_logs',
+            'action': 'delete',
+            'id': 'deleted-row',
+            'data': <String, dynamic>{},
+            'queued_at': '2026-12-05T10:00:00.000',
+          },
+          {
+            'table': 'points_logs',
+            'action': 'upsert',
+            'id': 'newer-row',
+            'data': {'id': 'newer-row', 'points': 5},
+            'queued_at': '2026-12-05T11:00:00.000',
+          },
+        ]),
+      );
+      await prefs.setString(
+        OfflineSyncQueueManager.rejectedKey,
+        jsonEncode([
+          {
+            'table': 'points_logs',
+            'action': 'upsert',
+            'id': 'rescued-402',
+            'error': 'PostgrestException(message: Services restricted, code: 402, details: Payment Required, hint: null)',
+            'at': '2026-12-01T08:00:00.000',
+            'data': {'id': 'rescued-402', 'student_id': 's1', 'points': 15},
+          },
+          {
+            'table': 'students',
+            'action': 'patch',
+            'id': 's1',
+            'error': 'PostgrestException(message: cannot execute UPDATE in a read-only transaction, code: 25006, details: null, hint: null)',
+            'at': '2026-12-01T08:00:01.000',
+            'data': {'total_points': 15},
+          },
+          {
+            'table': 'points_logs',
+            'action': 'upsert',
+            'id': 'deleted-row',
+            'error': 'PostgrestException(message: Services restricted, code: 402, details: null, hint: null)',
+            'at': '2026-12-01T08:00:02.000',
+            'data': {'id': 'deleted-row', 'points': 99},
+          },
+          {
+            'table': 'students',
+            'action': 'upsert',
+            'id': 'real-bad',
+            'error': 'PostgrestException(message: violates check constraint, code: 23514, details: null, hint: null)',
+            'at': '2026-12-01T08:00:03.000',
+            'data': {'id': 'real-bad'},
+          },
+        ]),
+      );
+
+      final queue = OfflineSyncQueueManager();
+      await queue.loadQueue();
+
+      // المُنقذ يوضع قبل العناصر الأحدث، والمحذوف لا يُبعث، والمرفوض الحقيقي يبقى في سجل التشخيص
+      expect(
+        queue.pendingQueue.map((i) => '${i['action']}:${i['table']}:${i['id']}').toList(),
+        [
+          'upsert:points_logs:rescued-402',
+          'patch:students:s1',
+          'delete:points_logs:deleted-row',
+          'upsert:points_logs:newer-row',
+        ],
+      );
+      final remainingRejected = await OfflineSyncQueueManager.rejectedLog();
+      expect(remainingRejected, hasLength(1));
+      expect(remainingRejected.single['id'], 'real-bad');
     });
 
     test('انقطاع طويل: مئة محاولة فاشلة لا تُسقط شيئاً، وعند عودة الاتصال يُرفع الكل بترتيبه', () async {

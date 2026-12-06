@@ -6,6 +6,7 @@ import '../services/data_service.dart';
 import 'sheikh/widgets/sheikh_header_banner.dart';
 import 'sheikh/widgets/sheikh_locked_view.dart';
 import 'sheikh/tabs/sheikh_attendance_tab.dart';
+import 'sheikh/tabs/sheikh_initiatives_tab.dart';
 import 'sheikh/tabs/sheikh_memorization_tab.dart';
 import 'sheikh/tabs/sheikh_tracks_tab.dart';
 import 'sheikh/tabs/sheikh_trips_tab.dart';
@@ -29,7 +30,7 @@ class _SheikhScreenState extends State<SheikhScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
   }
 
   @override
@@ -96,6 +97,7 @@ class _SheikhScreenState extends State<SheikhScreen> with SingleTickerProviderSt
                   unselectedLabelStyle: AppTypography.font(fontWeight: FontWeight.w600, fontSize: 15),
                   tabs: const [
                     Tab(icon: Icon(Icons.check_circle_outline), text: 'رصد الحضور اليومي'),
+                    Tab(icon: Icon(Icons.flag_rounded), text: 'المبادرات'),
                     Tab(icon: Icon(Icons.menu_book), text: 'رصد التسميع والقرآن'),
                     Tab(icon: Icon(Icons.auto_stories), text: 'المناهج والمتون'),
                     Tab(icon: Icon(Icons.directions_bus_rounded), text: 'رحلات وأنشطة الحلقة'),
@@ -118,6 +120,10 @@ class _SheikhScreenState extends State<SheikhScreen> with SingleTickerProviderSt
               halaqat: halaqat,
               isDark: isDark,
             ),
+            SheikhInitiativesTab(
+              sheikh: sheikh,
+              isDark: isDark,
+            ),
             SheikhMemorizationTab(
               sheikh: sheikh,
               students: students,
@@ -130,7 +136,7 @@ class _SheikhScreenState extends State<SheikhScreen> with SingleTickerProviderSt
               isDark: isDark,
               onReciteTrack: (trackId) {
                 setState(() {
-                  _tabController.index = 1;
+                  _tabController.index = 2;
                 });
               },
             ),

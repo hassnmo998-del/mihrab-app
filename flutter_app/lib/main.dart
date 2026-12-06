@@ -421,6 +421,21 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     }
   }
 
+  @override
+  void onWindowMinimize() {
+    if (mounted) {
+      context.read<DataService>().setAppForeground(false);
+    }
+    PrefsFileGuard.mirrorNow();
+  }
+
+  @override
+  void onWindowRestore() {
+    if (mounted) {
+      context.read<DataService>().setAppForeground(true);
+    }
+  }
+
   /// تبديل آمن 100% للشاشة الكاملة مع قفل العمليات المتزامنة وفحص حالة النظام الحقيقية
   Future<void> _toggleFullscreen() async {
     if (kIsWeb || !(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
@@ -487,15 +502,30 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (mounted) {
-        context.read<DataService>().syncWithSupabase();
+        final data = context.read<DataService>();
+        final resumedFromBackground = !data.isForeground;
+        data.setAppForeground(true);
+        // إن عاد من خلفية فقد أطلقت setAppForeground المزامنة؛ وإن عاد من inactive عابر
+        // (نافذة نظام أو إشعار) فلا نعيد الطلب إلا إذا كان متأخراً
+        if (!resumedFromBackground) {
+          data.syncIfStale(const Duration(seconds: 30));
+        }
         // فحص التحديثات فور العودة للتطبيق لضمان تنبيه المستخدم
         _checkUpdateOnLaunch();
         // تمديد جدول منبّهات الأذان أسبوعين من اليوم
         AdhanService.instance.rescheduleNativeAlarms();
         InstallPresence.onResumed();
       }
-    } else {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (mounted) {
+        context.read<DataService>().setAppForeground(false);
+      }
       // التطبيق يُصغَّر أو يُغلق: تُحدَّث النسخة المرآة لملف الإعدادات الآن (ويندوز)
+      PrefsFileGuard.mirrorNow();
+    } else {
+      // inactive: نافذة نظام أو تبديل عابر — نحفظ المرآة بلا قطع الاشتراك اللحظي
       PrefsFileGuard.mirrorNow();
     }
   }
