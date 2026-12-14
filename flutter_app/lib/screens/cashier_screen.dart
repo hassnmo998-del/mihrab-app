@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
+import '../presentation/widgets/mihrab_glass.dart';
 import '../services/data_service.dart';
 import '../widgets/qr_dialogs.dart';
-import 'cashier/dialogs/cashier_dispense_dialog.dart';
+import 'admin/widgets/admin_glass_sheets.dart';
 import 'cashier/cashier_records_screen.dart';
+import 'cashier/dialogs/cashier_dispense_dialog.dart';
 
 class CashierScreen extends StatefulWidget {
-  const CashierScreen({super.key});
+  final double bottomPadding;
+
+  const CashierScreen({super.key, this.bottomPadding = 20});
 
   @override
   State<CashierScreen> createState() => CashierScreenState();
@@ -24,13 +29,13 @@ class CashierScreenState extends State<CashierScreen> {
     super.dispose();
   }
 
-  // Expose scanning for external use (AppBar QR button)
+  /// Expose scanning for external use (AppBar QR button).
   void openScanner() {
     final ds = context.read<DataService>();
-    final cashierSessions = ds.savedSessions.where((s) => s.role == 'cashier' || s.role == 'mosque_admin').toList();
-    final isAuthorized = cashierSessions.isNotEmpty;
-
-    if (isAuthorized) {
+    final cashierSessions = ds.savedSessions
+        .where((s) => s.role == 'cashier' || s.role == 'mosque_admin')
+        .toList();
+    if (cashierSessions.isNotEmpty) {
       _handleVoucherScan(ds);
     } else {
       _handleUnlockScan(ds);
@@ -46,11 +51,13 @@ class CashierScreenState extends State<CashierScreen> {
         onCodeScanned: (code) async {
           Navigator.pop(ctx);
           final clean = code.trim().toUpperCase();
-          
+
           if (clean.startsWith('STD-')) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('عذراً، هذا كود طالب. هذه البوابة مخصصة للصراف المعتمد فقط.'),
+                content: Text(
+                  'عذراً، هذا كود طالب. هذه البوابة مخصصة للصراف المعتمد فقط.',
+                ),
                 backgroundColor: Colors.redAccent,
               ),
             );
@@ -58,8 +65,9 @@ class CashierScreenState extends State<CashierScreen> {
           }
 
           final session = await ds.verifyCode(clean);
-          if (session != null && (session.role == 'cashier' || session.role == 'mosque_admin')) {
-            setState(() {}); // Refresh to show unlocked view
+          if (session != null &&
+              (session.role == 'cashier' || session.role == 'mosque_admin')) {
+            if (mounted) setState(() {});
           } else {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -95,39 +103,47 @@ class CashierScreenState extends State<CashierScreen> {
     if (clean.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text('يرجى إدخال أو مسح رمز الكود أولاً', style: AppTypography.buttonText()),
+          content: Text(
+            'يرجى إدخال أو مسح رمز الكود أولاً',
+            style: AppTypography.buttonText(),
+          ),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
-    // 1. Direct Student Sale Flow (STD-XXXX or just XXXX matching student code)
+    // 1. Direct Student Sale Flow (STD-XXXX أو آخر 4 أرقام)
     final student = ds.getStudents().where((s) {
       final codeMatch = s.code.toUpperCase() == clean;
-      final numericMatch = clean.length >= 4 && s.code.toUpperCase().endsWith(clean);
+      final numericMatch =
+          clean.length >= 4 && s.code.toUpperCase().endsWith(clean);
       return codeMatch || numericMatch;
     }).firstOrNull;
 
     if (student != null) {
-      // إذا كان الطالب من جامع آخر نحن معتمدون فيه، نقوم بتبديل السياق تلقائياً
-      final cashierSessions = ds.savedSessions.where((s) => s.role == 'cashier' || s.role == 'mosque_admin').toList();
-      final targetSession = cashierSessions.where((s) => s.mosqueId == student.mosqueId).firstOrNull;
-      
-      if (targetSession != null && targetSession.mosqueId != _manualSelectedMosqueId) {
+      final cashierSessions = ds.savedSessions
+          .where((s) => s.role == 'cashier' || s.role == 'mosque_admin')
+          .toList();
+      final targetSession = cashierSessions
+          .where((s) => s.mosqueId == student.mosqueId)
+          .firstOrNull;
+
+      if (targetSession != null &&
+          targetSession.mosqueId != _manualSelectedMosqueId) {
         setState(() => _manualSelectedMosqueId = targetSession.mosqueId);
         ds.switchSession(targetSession);
       }
-      
+
       _showStudentSaleMenu(ds, student);
       return;
     }
 
     // 2. Existing Voucher Flow (VCH-XXXX)
     final redemptions = ds.getRedemptions();
-    final item =
-        redemptions.where((r) => r.redemptionCode.toUpperCase() == clean).firstOrNull;
+    final item = redemptions
+        .where((r) => r.redemptionCode.toUpperCase() == clean)
+        .firstOrNull;
 
     if (item == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -139,12 +155,14 @@ class CashierScreenState extends State<CashierScreen> {
       return;
     }
 
-    // التحقق من حالة الجائزة: لا يمكن صرف قسيمة لجائزة قام المدير بإيقافها
-    final originalReward = ds.getRewards().where((r) => r.id == item.rewardId).firstOrNull;
+    final originalReward =
+        ds.getRewards().where((r) => r.id == item.rewardId).firstOrNull;
     if (originalReward != null && !originalReward.isActive) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('عذراً، هذه الجائزة موقوفة حالياً من قبل الإدارة ولا يمكن تسليمها.'),
+          content: Text(
+            'عذراً، هذه الجائزة موقوفة حالياً من قبل الإدارة ولا يمكن تسليمها.',
+          ),
           backgroundColor: Colors.orange,
         ),
       );
@@ -175,221 +193,450 @@ class CashierScreenState extends State<CashierScreen> {
   }
 
   void _showStudentSaleMenu(DataService ds, Student student) {
-    // جلب الجوائز وتصفيتها لتشمل فقط الجوائز النشطة (isActive) كما طلب المدير
-    final rewards = ds.getRewards(mosqueId: student.mosqueId).where((r) => r.isActive).toList();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final rewards = ds
+        .getRewards(mosqueId: student.mosqueId)
+        .where((r) => r.isActive)
+        .toList();
 
-    showModalBottomSheet(
+    showMihrabGlassSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.7,
-        maxChildSize: 0.9,
-        minChildSize: 0.5,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: Column(
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+        final goldAccent =
+            isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
+        final okColor =
+            isDark ? const Color(0xFF5EB892) : const Color(0xFF2D8561);
+        final lowColor =
+            isDark ? const Color(0xFFD97E7E) : const Color(0xFFB54E4E);
+        final dividerColor = primary.withValues(alpha: isDark ? 0.16 : 0.10);
+
+        return MihrabGlassSheetContainer(
+          title: student.fullName,
+          icon: Icons.person_outline_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                    child: Icon(Icons.person, color: AppColors.terracottaPrimary),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: goldAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: goldAccent.withValues(alpha: isDark ? 0.36 : 0.24),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(student.fullName, style: AppTypography.titleBold(context, fontSize: 18)),
-                        Text('رصيد الطالب: ${student.totalPoints} نقطة 🪙',
-                            style: AppTypography.bodyRegular(context, color: AppColors.goldDark, fontSize: 13)),
-                      ],
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.stars_rounded, size: 17, color: goldAccent),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'رصيد الطالب: ${student.totalPoints} نقطة',
+                        style: AppTypography.font(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: goldAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'الجوائز المتاحة لهذا الطالب:',
+                style: AppTypography.font(
+                  fontSize: 13.8,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (rewards.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Text(
+                    'لا توجد جوائز مفعلة في مسجد الطالب حالياً',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.font(
+                      fontSize: 13.5,
+                      color: textSecondary,
                     ),
                   ),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                ],
-              ),
-              const Divider(height: 32),
-              Text('الجوائز المتاحة لهذا الطالب:', style: AppTypography.verveHeaderTitle(context)),
-              const SizedBox(height: 12),
-              Expanded(
-                child: rewards.isEmpty
-                    ? const Center(child: Text('لا توجد جوائز مفعلة في مسجد الطالب حالياً'))
-                    : ListView.separated(
-                        controller: scrollController,
-                        itemCount: rewards.length,
-                        separatorBuilder: (_, __) => const Divider(),
-                        itemBuilder: (context, i) {
-                          final r = rewards[i];
-                          final canAfford = student.totalPoints >= r.pointsCost;
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: rewards.length,
+                  separatorBuilder: (_, __) =>
+                      Divider(height: 1, thickness: 0.75, color: dividerColor),
+                  itemBuilder: (_, i) {
+                    final r = rewards[i];
+                    final canAfford = student.totalPoints >= r.pointsCost;
 
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(r.title, style: AppTypography.titleBold(context, fontSize: 15)),
-                            subtitle: Text('${r.pointsCost} نقطة',
-                                style: TextStyle(color: canAfford ? AppColors.emeraldPrimary : Colors.red)),
-                            trailing: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: canAfford ? AppColors.terracottaPrimary : Colors.grey.shade300,
-                                foregroundColor: Colors.white,
-                                shape: const StadiumBorder(),
-                                elevation: 0,
-                              ),
-                              onPressed: canAfford
-                                  ? () {
-                                      Navigator.pop(ctx);
-                                      CashierDispenseDialog.showConfirmDirectSale(
-                                        context: context,
-                                        ds: ds,
-                                        student: student,
-                                        reward: r,
-                                        onSuccess: () => _voucherController.clear(),
-                                      );
-                                    }
-                                  : null,
-                              child: Text(canAfford ? 'صرف وتسليم' : 'النقاط لا تكفي'),
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.font(
+                                    fontSize: 14.2,
+                                    fontWeight: FontWeight.w800,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${r.pointsCost} نقطة',
+                                  style: AppTypography.font(
+                                    fontSize: 12.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: canAfford ? okColor : lowColor,
+                                  ),
+                                ),
+                              ],
                             ),
-                          );
-                        },
+                          ),
+                          const SizedBox(width: 10),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: canAfford
+                                  ? MihrabGlass.cardFill(
+                                      ctx,
+                                      highlighted: true,
+                                    )
+                                  : Colors.transparent,
+                              foregroundColor:
+                                  canAfford ? primary : textSecondary,
+                              disabledBackgroundColor:
+                                  isDark ? Colors.white10 : Colors.black12,
+                              disabledForegroundColor: textSecondary,
+                              elevation: 0,
+                              shadowColor: Colors.transparent,
+                              side: BorderSide(
+                                color: canAfford
+                                    ? MihrabGlass.glowingBorder(
+                                        ctx,
+                                        highlighted: true,
+                                      )
+                                    : dividerColor,
+                                width: canAfford ? 1.3 : 0.9,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                                vertical: 9,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: canAfford
+                                ? () {
+                                    Navigator.of(ctx).pop();
+                                    CashierDispenseDialog.showConfirmDirectSale(
+                                      context: context,
+                                      ds: ds,
+                                      student: student,
+                                      reward: r,
+                                      onSuccess: () =>
+                                          _voucherController.clear(),
+                                    );
+                                  }
+                                : null,
+                            child: Text(
+                              canAfford ? 'صرف وتسليم' : 'النقاط لا تكفي',
+                              style: AppTypography.font(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w800,
+                                color: canAfford
+                                    ? (isDark ? Colors.white : primary)
+                                    : textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-              ),
+                    );
+                  },
+                ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final ds = context.watch<DataService>();
-    final allSavedSessions = ds.savedSessions;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final dividerColor = primary.withValues(alpha: isDark ? 0.18 : 0.12);
 
-    // جلب كافة رتب الصراف أو مدير المسجد المعتمدة على هذا الجهاز
-    final cashierSessions = allSavedSessions.where((s) => s.role == 'cashier' || s.role == 'mosque_admin').toList();
+    final cashierSessions = ds.savedSessions
+        .where((s) => s.role == 'cashier' || s.role == 'mosque_admin')
+        .toList();
     final isAuthorized = cashierSessions.isNotEmpty;
 
     if (!isAuthorized) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.lock_person_outlined, size: 64, color: Colors.grey),
-            const SizedBox(height: 16),
-            Text(
-              'بوابة الصراف المعتمد فقط',
-              style: AppTypography.titleBold(context, fontSize: 18),
+      return Material(
+        color: theme.scaffoldBackgroundColor,
+        child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 84,
+                  height: 84,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: MihrabGlass.cardFill(context, tint: primary),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: primary.withValues(alpha: isDark ? 0.48 : 0.34),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.point_of_sale_outlined,
+                    size: 40,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'بوابة الصراف المعتمد فقط',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.font(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'هذه الصفحة مخصصة لصراف المسجد لصرف الجوائز.\nامسح كود اعتماد الصراف الممنوح من إدارة المسجد للوصول.',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    height: 1.55,
+                    color: textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                ElevatedButton.icon(
+                  onPressed: () => _handleUnlockScan(ds),
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 19),
+                  label: Text(
+                    'مسح كود اعتماد الصراف',
+                    style: AppTypography.font(
+                      fontSize: 13.8,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 13,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'هذه الصفحة مخصصة لاستخدام صراف المسجد لصرف الجوائز.\nيرجى استخدام كود اعتماد الصراف للوصول.',
-              textAlign: TextAlign.center,
-              style: AppTypography.verveSubtitle(context),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: () => _handleUnlockScan(ds),
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('مسح كود اعتماد الصراف'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              ),
-            ),
-          ],
+          ),
         ),
+      ),
       );
     }
 
-    // تحديد الرتبة النشطة حالياً في واجهة الصراف
-    // نفضل الرتبة المختارة يدوياً، أو الحالية إذا كانت صراف، أو أول واحدة في القائمة
     final ActiveSession activeCashierSession;
-    if (_manualSelectedMosqueId != null && cashierSessions.any((s) => s.mosqueId == _manualSelectedMosqueId)) {
-      activeCashierSession = cashierSessions.firstWhere((s) => s.mosqueId == _manualSelectedMosqueId);
-    } else if (ds.currentSession != null && (ds.currentSession!.role == 'cashier' || ds.currentSession!.role == 'mosque_admin')) {
+    if (_manualSelectedMosqueId != null &&
+        cashierSessions.any((s) => s.mosqueId == _manualSelectedMosqueId)) {
+      activeCashierSession = cashierSessions
+          .firstWhere((s) => s.mosqueId == _manualSelectedMosqueId);
+    } else if (ds.currentSession != null &&
+        (ds.currentSession!.role == 'cashier' ||
+            ds.currentSession!.role == 'mosque_admin')) {
       activeCashierSession = ds.currentSession!;
     } else {
       activeCashierSession = cashierSessions.first;
     }
 
-    // رقما هذا الشهر للجامع النشط: يظهران على بلاطة السجلات
     final now = DateTime.now();
     final thisMonthRedemptions = ds
         .getRedemptions(mosqueId: activeCashierSession.mosqueId)
-        .where((r) =>
-            r.status == 'dispensed' &&
-            r.dispensedAt != null &&
-            r.dispensedAt!.year == now.year &&
-            r.dispensedAt!.month == now.month)
+        .where(
+          (r) =>
+              r.status == 'dispensed' &&
+              r.dispensedAt != null &&
+              r.dispensedAt!.year == now.year &&
+              r.dispensedAt!.month == now.month,
+        )
         .toList();
-    final monthPoints = thisMonthRedemptions.fold<int>(0, (sum, r) => sum + r.pointsSpent);
+    final monthPoints =
+        thisMonthRedemptions.fold<int>(0, (sum, r) => sum + r.pointsSpent);
 
-    // جامع واحد قد تكون له جلستان (صراف ومدير): يُعدّ ويُعرض مرة واحدة
     final mosqueSessions = <String, ActiveSession>{};
     for (final s in cashierSessions) {
       mosqueSessions.putIfAbsent(s.mosqueId ?? '', () => s);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Icon(Icons.storefront_rounded, color: AppColors.terracottaPrimary, size: 22),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                'بوابة الصراف المعتمد',
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.titleBold(context, fontSize: 17),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'تحديث البيانات',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ds.syncWithSupabase(),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () => ds.syncWithSupabase(),
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    return Material(
+      color: theme.scaffoldBackgroundColor,
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ترويسة التدرّج المدمج (بلا AppBar مكرّر)
+        Container(
+          decoration: MihrabGlass.pageTopGradient(context),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              constraints: const BoxConstraints(maxWidth: 1020),
+              child: Row(
                 children: [
-                  _buildMosquesCard(ds, mosqueSessions.values.toList(), activeCashierSession, isDark, dividerColor),
-                  const SizedBox(height: 16),
-                  _buildScanCard(ds, activeCashierSession, isDark, dividerColor),
-                  const SizedBox(height: 16),
-                  _buildRecordsTile(
-                    isDark: isDark,
-                    activeMosqueId: activeCashierSession.mosqueId,
-                    monthCount: thisMonthRedemptions.length,
-                    monthPoints: monthPoints,
+                  Expanded(
+                    child: Text(
+                      'صراف الجوائز',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ),
+                  AdminHeaderIconPill(
+                    tooltip: 'تحديث البيانات',
+                    icon: Icons.refresh_rounded,
+                    onTap: () => ds.syncWithSupabase(),
                   ),
                 ],
               ),
             ),
           ),
         ),
-      ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => ds.syncWithSupabase(),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                widget.bottomPadding + 22,
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final mosquesCard = _buildMosquesCard(
+                    ds,
+                    mosqueSessions.values.toList(),
+                    activeCashierSession,
+                    isDark,
+                    primary,
+                    textPrimary,
+                    textSecondary,
+                  );
+                  final scanCard = _buildScanCard(
+                    ds,
+                    activeCashierSession,
+                    isDark,
+                    primary,
+                    textPrimary,
+                    textSecondary,
+                    dividerColor,
+                  );
+                  final recordsTile = _buildRecordsTile(
+                    isDark: isDark,
+                    primary: primary,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    activeMosqueId: activeCashierSession.mosqueId,
+                    monthCount: thisMonthRedemptions.length,
+                    monthPoints: monthPoints,
+                  );
+
+                  if (constraints.maxWidth >= 780) {
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1020),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 6, child: scanCard),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              flex: 5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  mosquesCard,
+                                  const SizedBox(height: 12),
+                                  recordsTile,
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          mosquesCard,
+                          const SizedBox(height: 12),
+                          scanCard,
+                          const SizedBox(height: 12),
+                          recordsTile,
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
     );
   }
 
@@ -401,34 +648,37 @@ class CashierScreenState extends State<CashierScreen> {
     return '$n جامعاً';
   }
 
-  /// 1) كم جامعاً مسجّلاً عند الصراف، التبديل بينها، وإضافة جامع.
+  /// 1) الجوامع المسجّلة عند الصراف، التبديل بينها، وإضافة جامع.
   Widget _buildMosquesCard(
     DataService ds,
     List<ActiveSession> mosques,
     ActiveSession active,
     bool isDark,
-    Color dividerColor,
+    Color primary,
+    Color textPrimary,
+    Color textSecondary,
   ) {
     final many = mosques.length > 1;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: dividerColor),
-      ),
+    return AdminCalmCard(
+      padding: const EdgeInsets.all(15),
+      borderRadius: 20,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.terracottaPrimary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+                  color: MihrabGlass.cardFill(context, tint: primary),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.50 : 0.36),
+                  ),
                 ),
-                child: Icon(Icons.mosque_rounded, color: AppColors.terracottaPrimary, size: 22),
+                child: Icon(Icons.mosque_outlined, color: primary, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -437,12 +687,25 @@ class CashierScreenState extends State<CashierScreen> {
                   children: [
                     Text(
                       'مسجّل عندك: ${mosqueCountLabel(mosques.length)}',
-                      style: AppTypography.titleBold(context, fontSize: 15.5),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      many ? 'اضغط اسم الجامع الذي تصرف له الآن' : (active.mosqueName ?? 'جامع'),
-                      style: AppTypography.verveSubtitle(context),
+                      many
+                          ? 'اضغط اسم الجامع الذي تصرف له الآن'
+                          : (active.mosqueName ?? 'جامع'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 12.2,
+                        color: textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -452,41 +715,59 @@ class CashierScreenState extends State<CashierScreen> {
           if (many) ...[
             const SizedBox(height: 12),
             Wrap(
-              spacing: 8,
+              spacing: 7,
               runSpacing: 6,
               children: [
                 for (final s in mosques)
                   ChoiceChip(
-                    label: Text(s.mosqueName ?? 'جامع'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    label: Text(
+                      s.mosqueName ?? 'جامع',
+                      style: AppTypography.font(
+                        fontSize: 12.4,
+                        fontWeight: s.mosqueId == active.mosqueId
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: s.mosqueId == active.mosqueId
+                            ? (isDark ? Colors.white : primary)
+                            : textSecondary,
+                      ),
+                    ),
                     selected: s.mosqueId == active.mosqueId,
-                    selectedColor: AppColors.terracottaPrimary,
-                    labelStyle: TextStyle(
+                    selectedColor:
+                        MihrabGlass.cardFill(context, highlighted: true),
+                    backgroundColor: MihrabGlass.cardFill(context),
+                    showCheckmark: false,
+                    side: BorderSide(
                       color: s.mosqueId == active.mosqueId
-                          ? Colors.white
-                          : (isDark ? Colors.white70 : Colors.black87),
-                      fontWeight: s.mosqueId == active.mosqueId ? FontWeight.bold : FontWeight.normal,
+                          ? MihrabGlass.glowingBorder(
+                              context,
+                              highlighted: true,
+                            )
+                          : primary.withValues(alpha: isDark ? 0.24 : 0.16),
+                      width: s.mosqueId == active.mosqueId ? 1.35 : 0.95,
                     ),
                     onSelected: (val) {
                       if (!val) return;
                       setState(() => _manualSelectedMosqueId = s.mosqueId);
-                      // Also switch global session so data lookups (students etc) are contextualized
                       ds.switchSession(s);
                     },
                   ),
               ],
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => _handleUnlockScan(ds),
-              icon: const Icon(Icons.add_business_outlined, size: 19),
-              label: Text('إضافة جامع', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.terracottaPrimary,
-                visualDensity: VisualDensity.compact,
-              ),
+            child: AdminHeaderActionPill(
+              label: 'إضافة جامع',
+              icon: Icons.add_business_outlined,
+              filled: true,
+              onTap: () => _handleUnlockScan(ds),
             ),
           ),
         ],
@@ -494,46 +775,85 @@ class CashierScreenState extends State<CashierScreen> {
     );
   }
 
-  /// 2) العمل اليومي كله: امسح باركود الطالب، أو اكتب الكود.
-  Widget _buildScanCard(DataService ds, ActiveSession active, bool isDark, Color dividerColor) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: dividerColor),
-      ),
+  /// 2) العمل اليومي كله: مسح باركود الطالب أو كتابة الكود.
+  Widget _buildScanCard(
+    DataService ds,
+    ActiveSession active,
+    bool isDark,
+    Color primary,
+    Color textPrimary,
+    Color textSecondary,
+    Color dividerColor,
+  ) {
+    return AdminCalmCard(
+      padding: const EdgeInsets.all(18),
+      borderRadius: 22,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('صرف جائزة لطالب', style: AppTypography.verveHeaderTitle(context)),
-          const SizedBox(height: 4),
+          Text(
+            'صرف جائزة لطالب',
+            style: AppTypography.font(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 3),
           Text(
             'الصرف الآن لطلاب: ${active.mosqueName ?? 'الجامع'}',
-            style: AppTypography.verveSubtitle(context),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 62,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 28),
-              label: Text('مسح باركود الطالب', style: AppTypography.buttonText().copyWith(fontSize: 17)),
-              onPressed: () => _handleVoucherScan(ds),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.font(
+              fontSize: 12.5,
+              color: textSecondary,
             ),
           ),
           const SizedBox(height: 16),
+          SizedBox(
+            height: 56,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    MihrabGlass.cardFill(context, highlighted: true),
+                foregroundColor: primary,
+                elevation: 0,
+                shadowColor: Colors.transparent,
+                side: BorderSide(
+                  color: MihrabGlass.glowingBorder(context, highlighted: true),
+                  width: 1.5,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+              icon: Icon(Icons.qr_code_scanner_rounded,
+                  size: 24, color: primary),
+              label: Text(
+                'مسح باركود الطالب',
+                style: AppTypography.font(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : primary,
+                ),
+              ),
+              onPressed: () => _handleVoucherScan(ds),
+            ),
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(child: Divider(color: dividerColor)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text('أو اكتب الكود', style: AppTypography.verveSubtitle(context)),
+                child: Text(
+                  'أو اكتب الكود',
+                  style: AppTypography.font(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: textSecondary,
+                  ),
+                ),
               ),
               Expanded(child: Divider(color: dividerColor)),
             ],
@@ -545,27 +865,39 @@ class CashierScreenState extends State<CashierScreen> {
                 child: TextField(
                   controller: _voucherController,
                   textCapitalization: TextCapitalization.characters,
-                  style: AppTypography.bodyRegular(context, fontSize: 14),
-                  decoration: const InputDecoration(
-                    labelText: 'كود الطالب أو القسيمة',
-                    hintText: 'STD-XXXX أو VCH-XXXX',
-                    prefixIcon: Icon(Icons.qr_code_2),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  style: AppTypography.font(fontSize: 13.8, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: 'كود الطالب أو القسيمة',
+                    hint: 'STD-XXXX أو VCH-XXXX',
+                    prefixIcon: Icons.qr_code_2_rounded,
                   ),
                   onSubmitted: (val) => _verifyAndDispense(ds, val),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               SizedBox(
-                height: 48,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.emeraldPrimary,
+                height: 46,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
                   ),
-                  onPressed: () => _verifyAndDispense(ds, _voucherController.text),
-                  child: Text('صرف', style: AppTypography.buttonText()),
+                  onPressed: () =>
+                      _verifyAndDispense(ds, _voucherController.text),
+                  child: Text(
+                    'صرف',
+                    style: AppTypography.font(
+                      fontSize: 13.8,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -575,54 +907,79 @@ class CashierScreenState extends State<CashierScreen> {
     );
   }
 
-  /// 3) مدخل واحد للسجلات والكشوف والفلاتر (الشاشة الداخلية).
+  /// 3) مدخل السجلات والكشوف (الشاشة الداخلية).
   Widget _buildRecordsTile({
     required bool isDark,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
     required String? activeMosqueId,
     required int monthCount,
     required int monthPoints,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
+    final goldAccent =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
+
+    return AdminCalmCard(
       onTap: () => _openRecords(activeMosqueId),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : AppColors.goldSoftBg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.goldSoftBorder),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: AppColors.terracottaPrimary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
+      padding: const EdgeInsets.all(15),
+      borderRadius: 20,
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: MihrabGlass.cardFill(context, tint: goldAccent),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: goldAccent.withValues(alpha: isDark ? 0.50 : 0.36),
               ),
-              child: Icon(Icons.receipt_long_rounded, color: AppColors.terracottaPrimary, size: 24),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('السجلات والكشوف', style: AppTypography.titleBold(context, fontSize: 15.5)),
-                  const SizedBox(height: 3),
-                  Text(
-                    monthCount == 0
-                        ? 'ما صرفته، والمستحق لك، وكشف الإدارة'
-                        : 'هذا الشهر: $monthCount جائزة • $monthPoints نقطة',
-                    style: AppTypography.verveSubtitle(context),
+            child: Icon(
+              Icons.receipt_long_rounded,
+              color: goldAccent,
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'السجلات والكشوف',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  monthCount == 0
+                      ? 'ما صرفته، والمستحق لك، وكشف الإدارة'
+                      : 'هذا الشهر: $monthCount جائزة • $monthPoints نقطة',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 12.2,
+                    color: textSecondary,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Icon(Icons.arrow_back_ios_new_rounded,
-                size: 15, color: isDark ? Colors.white38 : Colors.grey.shade500),
-          ],
-        ),
+          ),
+          const SizedBox(width: 6),
+          Icon(
+            Icons.chevron_left_rounded,
+            size: 20,
+            color: primary.withValues(alpha: isDark ? 0.72 : 0.62),
+          ),
+        ],
       ),
     );
   }

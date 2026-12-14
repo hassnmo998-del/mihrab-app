@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../data/quran_data.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/quran_audio_service.dart';
 import '../../../services/quran_search_service.dart';
 import '../../../services/quran_service.dart';
@@ -297,84 +299,175 @@ class _QuranPageMushafViewState extends State<QuranPageMushafView> {
     _reportReading();
   }
 
-  /// Slim top row: back to the index, and search right beside it.
+  /// شريط علوي رشيق وهادئ متناغم مع ستايل محراب:
+  /// الفهرس + ملء الشاشة + البحث + رقم الصفحة الخفيف (بديلاً عن شريط التمرير السفلي الزائد).
   Widget _buildTopRow(bool isDark) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final pillFill = MihrabGlass.cardFill(context);
+    final pillBorder = primary.withValues(alpha: isDark ? 0.34 : 0.24);
+
+    Widget glassIconBtn({
+      Key? key,
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onTap,
+    }) =>
+        Tooltip(
+          message: tooltip,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: key,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(11),
+              child: Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: pillFill,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: pillBorder, width: 1.0),
+                ),
+                child: Icon(icon, size: 18, color: primary),
+              ),
+            ),
+          ),
+        );
+
     return SizedBox(
-      height: 46,
+      height: 40,
       child: Row(
         children: [
           Tooltip(
             message: 'العودة لفهرس القرآن الكريم',
-            child: InkWell(
-              onTap: widget.onClose,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : AppColors.lightCard,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.onClose,
+                borderRadius: BorderRadius.circular(11),
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    color: pillFill,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: pillBorder, width: 1.0),
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.menu_book_rounded,
-                      size: 16,
-                      color: isDark ? AppColors.gold : AppColors.emeraldPrimary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'الفهرس',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.menu_book_rounded,
+                        size: 15.5,
+                        color: primary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Text(
+                        'الفهرس',
+                        style: AppTypography.font(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          IconButton(
+          const SizedBox(width: 5),
+          glassIconBtn(
             key: const ValueKey('mushafFullscreenButton'),
-            icon: const Icon(Icons.fullscreen_rounded),
+            icon: Icons.fullscreen_rounded,
             tooltip: 'قراءة بملء الشاشة',
-            onPressed: _openFullscreen,
+            onTap: _openFullscreen,
           ),
-          if (!_searchOpen)
-            IconButton(
-              icon: const Icon(Icons.search_rounded),
+          const SizedBox(width: 5),
+          if (!_searchOpen) ...[
+            glassIconBtn(
+              icon: Icons.search_rounded,
               tooltip: 'بحث',
-              onPressed: _openSearch,
-            )
-          else
+              onTap: _openSearch,
+            ),
+            const SizedBox(width: 6),
+            // مؤشر رقم الصفحة الخفيف في الزاوية اليسرى بدل الشريط السفلي الضخم (والنقر عليه يفتح البحث للقفز لصفحة)
             Expanded(
-              child: TextField(
-                controller: _searchCtrl,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                onChanged: _onSearchChanged,
-                style: const TextStyle(fontSize: 14),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'كلمة من آية أو رقم صفحة',
-                  filled: true,
-                  fillColor: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    tooltip: 'إغلاق البحث',
-                    onPressed: _closeSearch,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Tooltip(
+                  message: 'انتقال سريع إلى صفحة',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _openSearch,
+                      borderRadius: BorderRadius.circular(11),
+                      child: Container(
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        alignment: Alignment.center,
+                        constraints: const BoxConstraints(maxWidth: 86),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: isDark ? 0.14 : 0.08),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: pillBorder, width: 0.9),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$_currentPage / 604',
+                            maxLines: 1,
+                            style: AppTypography.font(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11.5,
+                              color: isDark ? AppColors.goldLight : primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ] else
+            Expanded(
+              child: TapRegion(
+                onTapOutside: (_) {
+                  if (_searchCtrl.text.trim().isEmpty) _closeSearch();
+                },
+                child: TextField(
+                  controller: _searchCtrl,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  onChanged: _onSearchChanged,
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'كلمة من آية أو رقم صفحة',
+                    filled: true,
+                    fillColor: pillFill,
+                    prefixIcon: Icon(Icons.search_rounded, size: 19, color: primary),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                      tooltip: 'إغلاق البحث',
+                      onPressed: _closeSearch,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: pillBorder, width: 1.0),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: pillBorder, width: 1.0),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: primary, width: 1.4),
+                    ),
                   ),
                 ),
               ),
@@ -446,71 +539,6 @@ class _QuranPageMushafViewState extends State<QuranPageMushafView> {
                 );
               },
             ),
-    );
-  }
-
-  Widget _buildBottomSlider(bool isDark) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            icon: const Icon(Icons.arrow_back_ios_rounded, size: 14),
-            tooltip: 'الصفحة السابقة',
-            onPressed: _currentPage > 1 ? () => _goToPage(_currentPage - 1) : null,
-          ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              ),
-              child: Slider(
-                value: _currentPage.toDouble(),
-                min: 1,
-                max: 604,
-                divisions: 603,
-                label: 'صفحة $_currentPage',
-                activeColor: AppColors.goldDark,
-                onChanged: (v) => _goToPage(v.toInt()),
-              ),
-            ),
-          ),
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            icon: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
-            tooltip: 'الصفحة التالية',
-            onPressed: _currentPage < 604 ? () => _goToPage(_currentPage + 1) : null,
-          ),
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppColors.gold.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.goldDark, width: 0.8),
-            ),
-            child: Text(
-              '$_currentPage / 604',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 11,
-                color: AppColors.goldDark,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -591,7 +619,7 @@ class _QuranPageMushafViewState extends State<QuranPageMushafView> {
         ),
         SizedBox(height: isMobile ? 5 : 8),
 
-        // 604-Page PageView — fills the remaining height of the Quran section
+        // 604-Page PageView — يملأ كامل المساحة المتبقية للقراءة بعد إزالة الشريط السفلي
         Expanded(
           child: Stack(
             children: [
@@ -600,10 +628,6 @@ class _QuranPageMushafViewState extends State<QuranPageMushafView> {
             ],
           ),
         ),
-        SizedBox(height: isMobile ? 5 : 8),
-
-        // شريط التقدم لتصفح الصفحات 1..604 (شريط التقدم تبع الصفحات السفلي)
-        _buildBottomSlider(isDark),
       ],
     );
   }
@@ -942,6 +966,10 @@ class _MushafPageCardState extends State<_MushafPageCard> {
 
     final segments = _getSegments(page.ayahs);
 
+    final primary = Theme.of(context).colorScheme.primary;
+    final pageBorderColor = Color.lerp(AppColors.gold, primary, 0.25)!
+        .withValues(alpha: isDark ? 0.36 : 0.34);
+
     return Container(
       margin: EdgeInsets.symmetric(horizontal: isMobile ? 1 : 2),
       padding: EdgeInsets.fromLTRB(
@@ -953,11 +981,11 @@ class _MushafPageCardState extends State<_MushafPageCard> {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : const Color(0xFFFFFDF8),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.gold.withValues(alpha: 0.45), width: 1.8),
+        border: Border.all(color: pageBorderColor, width: 1.4),
         boxShadow: [
           BoxShadow(
-            color: AppColors.goldDark.withValues(alpha: 0.08),
-            blurRadius: 16,
+            color: primary.withValues(alpha: isDark ? 0.08 : 0.05),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1117,20 +1145,25 @@ class _MushafPageCardState extends State<_MushafPageCard> {
     );
   }
 
-  /// Icon-only chip for the top of the page, styled like the page-number and tajweed chips.
+  /// Icon-only chip for the top of the page, styled calmly in harmony with the new design.
   Widget _headerChip(IconData icon, String tooltip, VoidCallback onTap, bool isDark, {bool active = false}) {
+    final accent = isDark ? AppColors.goldLight : AppColors.goldDark;
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 3),
           decoration: BoxDecoration(
-            color: AppColors.gold.withValues(alpha: active ? 0.22 : 0.1),
-            borderRadius: BorderRadius.circular(8),
+            color: AppColors.gold.withValues(alpha: active ? 0.22 : 0.09),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: AppColors.gold.withValues(alpha: active ? 0.55 : 0.22),
+              width: 0.8,
+            ),
           ),
-          child: Icon(icon, size: 15, color: isDark ? AppColors.goldLight : AppColors.goldDark),
+          child: Icon(icon, size: 15, color: accent),
         ),
       ),
     );

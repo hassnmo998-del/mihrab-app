@@ -1,6 +1,6 @@
 /**
  * محراب — الموقع الرسمي
- * زر تحميل واحد حسب جهاز الزائر، نوافذ الشرح (أندرويد / آيفون)، ورقم الإصدار وعدد التحميلات.
+ * زر تحميل واحد حسب جهاز الزائر، نوافذ الشرح (أندرويد / آيفون)، ورقم الإصدار وإجمالي الأجهزة المسجلة.
  */
 (function () {
   'use strict';
@@ -22,14 +22,16 @@
   // ─── زر واحد حسب الجهاز ───────────────────────────────────────────
   var box = document.getElementById('downloads-box');
   var device = isAndroid ? 'android' : isIOS ? 'ios' : isWindows ? 'windows' : 'other';
-  box.setAttribute('data-device', device);
-  var otherBtn = document.getElementById('other-devices');
-  if (device !== 'other') {
-    otherBtn.hidden = false;
-    otherBtn.addEventListener('click', function () {
-      box.classList.add('show-all');
-      otherBtn.hidden = true;
-    });
+  if (box) {
+    box.setAttribute('data-device', device);
+    var otherBtn = document.getElementById('other-devices');
+    if (otherBtn && device !== 'other') {
+      otherBtn.hidden = false;
+      otherBtn.addEventListener('click', function () {
+        box.classList.add('show-all');
+        otherBtn.hidden = true;
+      });
+    }
   }
 
   // ─── النوافذ ─────────────────────────────────────────────────────
@@ -79,8 +81,10 @@
     for (var i = 0; i < modals.length; i++) if (!modals[i].hidden) closeModal(modals[i]);
   });
 
-  document.getElementById('btn-android').addEventListener('click', function () { openModal('modal-android'); });
-  document.getElementById('btn-ios').addEventListener('click', function () { openModal('modal-ios'); });
+  var btnAndroid = document.getElementById('btn-android');
+  if (btnAndroid) btnAndroid.addEventListener('click', function () { openModal('modal-android'); });
+  var btnIos = document.getElementById('btn-ios');
+  if (btnIos) btnIos.addEventListener('click', function () { openModal('modal-ios'); });
 
   // ─── خطوات الآيفون: حسب نسخة Safari وجهاز الزائر ──────────────────
   // متصفحات داخل التطبيقات (واتساب، تيليغرام…) وغير Safari لا تعطي «إضافة إلى الشاشة الرئيسية» بشكل موثوق
@@ -101,15 +105,18 @@
   if (notSafari) {
     iosSteps = step(1, ICON.safari, 'افتح هذا الموقع في Safari', 'انسخ الرابط بالزر تحت، ثم الصقه في Safari') +
                step(2, ICON.add, 'ثم اضغط «تثبيت على الآيفون»');
-    document.getElementById('ios-next').hidden = true;
+    var iosNext = document.getElementById('ios-next');
+    if (iosNext) iosNext.hidden = true;
     var copyBtn = document.getElementById('ios-copy');
-    copyBtn.hidden = false;
-    copyBtn.addEventListener('click', function () {
-      var url = 'https://hassnmo998-del.github.io/mihrab-app/';
-      var done = function () { copyBtn.textContent = 'تم النسخ ✓'; };
-      if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt('', url); });
-      else prompt('', url);
-    });
+    if (copyBtn) {
+      copyBtn.hidden = false;
+      copyBtn.addEventListener('click', function () {
+        var url = 'https://hassnmo998-del.github.io/mihrab-app/';
+        var done = function () { copyBtn.textContent = 'تم النسخ ✓'; };
+        if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt('', url); });
+        else prompt('', url);
+      });
+    }
   } else if (safariMajor >= 26 || !isIOS) {
     // iOS 26 وما بعد: زر المشاركة داخل زر ••• بجانب شريط العنوان
     iosSteps = step(1, ICON.more, 'اضغط •••', where + '، بجانب شريط العنوان') +
@@ -121,11 +128,13 @@
                step(2, ICON.add, 'اختر «إضافة إلى الشاشة الرئيسية»', 'إن لم تظهر، اسحب القائمة للأعلى') +
                step(3, 'إضافة', 'اضغط «إضافة»');
   }
-  document.getElementById('ios-steps').innerHTML = iosSteps;
+  var iosStepsEl = document.getElementById('ios-steps');
+  if (iosStepsEl) iosStepsEl.innerHTML = iosSteps;
 
-  // ─── الإصدار وعدد التحميلات ──────────────────────────────────────
-  // site-data.json يكتبه النشر (رقم صحيح فوراً)؛ ثم GitHub API يحدّث العدد إن أمكن.
-  var shown = { version: null, downloads: null };
+  // ─── الإصدار وإجمالي الأجهزة المسجلة ─────────────────────────────
+  // site-data.json يكتبه النشر (رقم صحيح فوراً)؛ ثم Supabase يحدّث إجمالي الأجهزة المسجلة
+  // في private.app_installs، وGitHub API يحدّث رقم آخر إصدار رسمي إن وُجد أحدث.
+  var shown = { version: null, installs: null };
   var pill = document.getElementById('meta-pill');
 
   function parts(tag) {
@@ -138,41 +147,126 @@
     }
     return false;
   }
-  function render(version, downloads) {
+  function render(version, installs) {
     if (version && (!shown.version || newer(version, shown.version))) {
       shown.version = /^v/i.test(version) ? version : 'v' + version;
-      document.getElementById('version').textContent = 'الإصدار ' + shown.version;
-      document.getElementById('btn-windows').setAttribute('download', 'mihrab-windows-' + shown.version + '.exe');
-      document.getElementById('apk-link').setAttribute('download', 'mihrab-android-' + shown.version + '.apk');
+      var verEl = document.getElementById('version');
+      if (verEl) verEl.textContent = 'الإصدار ' + shown.version;
+      var winBtn = document.getElementById('btn-windows');
+      if (winBtn) winBtn.setAttribute('download', 'mihrab-windows-' + shown.version + '.exe');
+      var apkLink = document.getElementById('apk-link');
+      if (apkLink) apkLink.setAttribute('download', 'mihrab-android-' + shown.version + '.apk');
     }
-    if (typeof downloads === 'number' && (shown.downloads === null || downloads > shown.downloads)) {
-      shown.downloads = downloads;
+    if (typeof installs === 'number' && !isNaN(installs) && installs > 0) {
+      if (shown.installs !== null && installs < shown.installs) return;
+      shown.installs = installs;
       var text;
-      try { text = downloads.toLocaleString('ar'); } catch (e) { text = String(downloads); }
-      document.getElementById('downloads').textContent = text;
+      try {
+        text = installs.toLocaleString('ar-SA');
+      } catch (e) {
+        try { text = installs.toLocaleString('ar'); } catch (e2) { text = String(installs); }
+      }
+      var countEl = document.getElementById('installs') || document.getElementById('downloads');
+      if (countEl) countEl.textContent = text;
+      var legacyEl = document.getElementById('downloads');
+      if (legacyEl && legacyEl !== countEl) legacyEl.textContent = text;
     }
-    if (shown.version && shown.downloads !== null) pill.hidden = false;
+    if (shown.version && shown.installs && pill) pill.hidden = false;
   }
 
   function fromReleases(releases) {
-    var version = null, downloads = 0;
+    var version = null;
     for (var i = 0; i < releases.length; i++) {
       var r = releases[i];
       if (!r.draft && !r.prerelease && (!version || newer(r.tag_name, version))) version = r.tag_name;
-      var assets = r.assets || [];
-      for (var j = 0; j < assets.length; j++) {
-        if (/\.(apk|exe)$/i.test(assets[j].name)) downloads += assets[j].download_count || 0;
-      }
     }
-    render(version, downloads);
+    if (version) render(version, null);
   }
 
+  var COUNT_KEYS = ['count', 'total', 'installs', 'app_install_count', 'app_installs', 'devices', 'installed_devices', 'result', 'value'];
+  var BLOCKED_KEYS = ['downloads', 'status', 'code', 'statusCode', 'error', 'err', 'message', 'version', 'port', 'id'];
+
+  function parseCount(data) {
+    if (typeof data === 'number' && !isNaN(data)) return data > 0 ? data : null;
+    if (Array.isArray(data) && data.length > 0) return parseCount(data[0]);
+    if (data && typeof data === 'object') {
+      for (var i = 0; i < COUNT_KEYS.length; i++) {
+        var k = COUNT_KEYS[i];
+        var val = data[k];
+        if (typeof val === 'number' && !isNaN(val) && val > 0) return val;
+        if (typeof val === 'string') {
+          var p = parseInt(val, 10);
+          if (!isNaN(p) && p > 0 && String(p) === val.trim()) return p;
+        }
+      }
+      var keys = Object.keys(data);
+      if (keys.length === 1) {
+        var singleKey = keys[0];
+        if (BLOCKED_KEYS.indexOf(singleKey) !== -1) return null;
+        if (COUNT_KEYS.indexOf(singleKey) !== -1) {
+          var sVal = data[singleKey];
+          if (typeof sVal === 'number' && !isNaN(sVal) && sVal > 0) return sVal;
+          if (typeof sVal === 'string') {
+            var sp = parseInt(sVal, 10);
+            if (!isNaN(sp) && sp > 0 && String(sp) === sVal.trim()) return sp;
+          }
+        }
+      }
+      return null;
+    }
+    var n = parseInt(data, 10);
+    return isNaN(n) || n <= 0 ? null : n;
+  }
+
+  var SUPABASE_URL = (window.MIHRAB_CONFIG && window.MIHRAB_CONFIG.supabaseUrl) ||
+    'https://mltxsmonudbtnrloqawf.supabase.co';
+  var SUPABASE_ANON_KEY = (window.MIHRAB_CONFIG && window.MIHRAB_CONFIG.supabaseAnonKey) ||
+    'sb_publishable_yr45qpkrG5Fp20pAbS7NJg_DCIYQHuf';
+
+  function fetchInstalls() {
+    return fetch(SUPABASE_URL + '/rest/v1/rpc/app_install_count', {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: '{}',
+      cache: 'no-store'
+    })
+      .then(function (r) {
+        if (!r.ok) {
+          return fetch(SUPABASE_URL + '/rest/v1/rpc/app_install_count', {
+            method: 'GET',
+            headers: {
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+            },
+            cache: 'no-store'
+          }).then(function (r2) { return r2.ok ? r2.json() : null; });
+        }
+        return r.json();
+      })
+      .then(function (data) {
+        var count = parseCount(data);
+        if (count !== null) render(null, count);
+        return count;
+      })
+      .catch(function () { return null; });
+  }
+
+  // 1. قراءة بيانات النشر المجهزة مسبقاً (فورياً)
   fetch('site-data.json', { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (d) { if (d) render(d.version, d.downloads); })
+    .then(function (d) {
+      if (!d) return;
+      var count = parseCount(d.installs);
+      render(d.version, count);
+    })
     .catch(function () {});
 
-  var CACHE_KEY = 'mihrab_releases_v11';
+  // 2. جلب رقم آخر إصدار من GitHub API
+  var CACHE_KEY = 'mihrab_releases_v12';
   var cached = null;
   try { cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null'); } catch (e) {}
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
@@ -189,4 +283,24 @@
       })
       .catch(function () {});
   }
+
+  // 3. جلب إجمالي الأجهزة المسجلة في Supabase مع التحديث الدوري وعند عودة التبويب
+  fetchInstalls();
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) fetchInstalls();
+  });
+  if (typeof setInterval === 'function') {
+    setInterval(function () {
+      if (!document.hidden) fetchInstalls();
+    }, 60 * 1000);
+  }
+
+  // واجهة للتحقق والاختبارات البرمجية
+  window.MihrabApp = {
+    render: render,
+    fetchInstalls: fetchInstalls,
+    fromReleases: fromReleases,
+    parseCount: parseCount,
+    getShown: function () { return shown; }
+  };
 })();

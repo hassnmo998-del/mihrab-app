@@ -3,22 +3,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../models/install_stats.dart';
+import '../../presentation/widgets/mihrab_glass.dart';
 import '../../services/install_presence.dart';
+import '../admin/widgets/admin_glass_sheets.dart';
 import 'dev_inbox_section.dart';
 import 'install_stats_card.dart';
+import 'news_ticker_admin_section.dart';
 
-/// أرقام الأجهزة التي عليها التطبيق، لصاحب المشروع وحده.
-///
-/// ليست في لوحة المشرف العام (للمنصة أكثر من مشرف): مدخلها مخفي في الإعدادات، وكلمة سرها
-/// يفحصها الخادم ولا تُكتب في التطبيق. بعد أول دخول ناجح تُحفظ على هذا الجهاز فلا تُطلب
-/// ثانية، وزر القفل يمسحها.
+/// شاشة أرقام التطبيق ورسائل المطوّر (تُستخدم كشاشة مستقلة أو تُدمج داخل لوحة المشرف العام).
 class InstallStatsScreen extends StatefulWidget {
   final Future<InstallStats> Function(String secret) load;
-
-  /// صندوق رسائل المستخدمين تحت الأرقام. يُعطَّل في اختبارات الأرقام وحدها (لا شبكة فيها).
   final bool showInbox;
 
-  const InstallStatsScreen({super.key, this.load = InstallPresence.fetchStats, this.showInbox = true});
+  const InstallStatsScreen({
+    super.key,
+    this.load = InstallPresence.fetchStats,
+    this.showInbox = true,
+  });
 
   static const String secretPrefsKey = 'install_stats_secret';
 
@@ -50,7 +51,8 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
   Future<void> _restore() async {
     String? saved;
     try {
-      saved = (await SharedPreferences.getInstance()).getString(InstallStatsScreen.secretPrefsKey);
+      saved = (await SharedPreferences.getInstance())
+          .getString(InstallStatsScreen.secretPrefsKey);
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -86,8 +88,10 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
       setState(
         () => _error = switch (e.error) {
           InstallStatsError.wrongSecret => 'كلمة السر غير صحيحة',
-          InstallStatsError.tooManyAttempts => 'محاولات خاطئة كثيرة. أعد المحاولة بعد دقائق.',
-          InstallStatsError.unavailable => 'تعذّر الوصول إلى الخادم. تحقق من الإنترنت.',
+          InstallStatsError.tooManyAttempts =>
+            'محاولات خاطئة كثيرة. أعد المحاولة بعد دقائق.',
+          InstallStatsError.unavailable =>
+            'تعذّر الوصول إلى الخادم. تحقق من الإنترنت.',
         },
       );
     } finally {
@@ -95,10 +99,10 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
     }
   }
 
-  /// يقفل الشاشة وينسى كلمة السر على هذا الجهاز.
   Future<void> _lock() async {
     try {
-      (await SharedPreferences.getInstance()).remove(InstallStatsScreen.secretPrefsKey);
+      (await SharedPreferences.getInstance())
+          .remove(InstallStatsScreen.secretPrefsKey);
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -110,70 +114,121 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
     final secret = _secret;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('أرقام التطبيق'),
-        actions: [
-          if (secret != null)
-            IconButton(
-              key: const ValueKey('installStatsLock'),
-              icon: const Icon(Icons.lock_rounded),
-              tooltip: 'قفل ونسيان كلمة السر على هذا الجهاز',
-              onPressed: _lock,
-            ),
-        ],
-      ),
-      body: !_ready
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-          : SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 600 ? 14 : 24, vertical: 20),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
-                  child: secret == null
-                      ? _lockedView()
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            InstallStatsCard(
-                              key: ValueKey(secret),
-                              load: () => widget.load(secret),
-                              initial: _initial,
-                              onEnterSecret: _lock,
-                            ),
-                            if (widget.showInbox) ...[
-                              const SizedBox(height: 16),
-                              DevInboxSection(secret: secret),
-                            ],
-                          ],
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: MihrabGlass.pageTopGradient(context),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Row(
+                  children: [
+                    if (Navigator.canPop(context)) ...[
+                      AdminHeaderIconPill(
+                        tooltip: 'رجوع',
+                        icon: Icons.arrow_back_rounded,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Text(
+                        'أرقام التطبيق',
+                        style: AppTypography.font(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
                         ),
+                      ),
+                    ),
+                    if (secret != null)
+                      AdminHeaderIconPill(
+                        key: const ValueKey('installStatsLock'),
+                        icon: Icons.lock_rounded,
+                        tooltip: 'قفل ونسيان كلمة السر على هذا الجهاز',
+                        onTap: _lock,
+                      ),
+                  ],
                 ),
               ),
             ),
+          ),
+          Expanded(
+            child: !_ready
+                ? Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: primary,
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: MediaQuery.sizeOf(context).width < 600
+                          ? 14
+                          : 24,
+                      vertical: 14,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: secret == null
+                            ? _lockedView(context, isDark, primary)
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  InstallStatsCard(
+                                    key: ValueKey(secret),
+                                    load: () => widget.load(secret),
+                                    initial: _initial,
+                                    onEnterSecret: _lock,
+                                  ),
+                                  if (widget.showInbox) ...[
+                                    const SizedBox(height: 14),
+                                    NewsTickerAdminSection(secret: secret),
+                                    const SizedBox(height: 14),
+                                    DevInboxSection(secret: secret),
+                                  ],
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _lockedView() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
+  Widget _lockedView(BuildContext context, bool isDark, Color primary) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    return AdminCalmCard(
+      borderRadius: 18,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.emeraldPrimary.withValues(alpha: 0.25), width: 1.5),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 40, color: AppColors.emeraldPrimary),
+          Icon(Icons.lock_outline_rounded, size: 38, color: primary),
           const SizedBox(height: 10),
-          const Text(
+          Text(
             'هذه الصفحة بكلمة سر',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            style: AppTypography.font(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           TextField(
             key: const ValueKey('installStatsSecret'),
             controller: _secretCtrl,
@@ -184,11 +239,17 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
             textDirection: TextDirection.ltr,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _unlock(),
-            decoration: InputDecoration(
-              labelText: 'كلمة السر',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            style: AppTypography.font(fontSize: 14, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'كلمة السر',
+            ).copyWith(
               suffixIcon: IconButton(
-                icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                icon: Icon(
+                  _obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
                 tooltip: _obscure ? 'إظهار' : 'إخفاء',
                 onPressed: () => setState(() => _obscure = !_obscure),
               ),
@@ -200,7 +261,10 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
               _error!,
               key: const ValueKey('installStatsSecretError'),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+              style: AppTypography.font(
+                color: Colors.redAccent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
           const SizedBox(height: 16),
@@ -208,14 +272,21 @@ class _InstallStatsScreenState extends State<InstallStatsScreen> {
             key: const ValueKey('installStatsUnlock'),
             onPressed: _checking ? null : _unlock,
             icon: _checking
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.lock_open_rounded),
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.lock_open_rounded, size: 18),
             label: const Text('فتح'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.emeraldPrimary,
+              backgroundColor: primary,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              shape: const StadiumBorder(),
             ),
           ),
         ],

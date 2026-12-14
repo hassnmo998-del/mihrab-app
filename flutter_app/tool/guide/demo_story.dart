@@ -20,6 +20,7 @@ class DemoStory {
   final List<Student> students = [];
   late RecitationTrack nawawi;
   late RecitationTrack jazariyya;
+  late Initiative fajrInitiative;
   final List<Reward> rewards = [];
 }
 
@@ -195,6 +196,34 @@ DemoStory seedDemoStory(DataService data) {
     sheikhIds: [s.ahmad.id, s.mahmoud.id], halaqaIds: [s.fatiha.id, s.furqan.id],
     studentIds: s.students.take(8).map((e) => e.id).toList(),
   );
+  _tick(); s.fajrInitiative = data.addInitiative(
+    mosqueId: s.mosque.id,
+    name: 'مبادرة صلاة الفجر',
+    description: 'الحضور اليومي لصلاة الفجر جماعةً في المسجد',
+    isOpenEnded: true,
+    timingType: 'prayer_linked',
+    prayerName: 'fajr',
+    prayerRelation: 'at',
+    sheikhIds: [s.ahmad.id, s.mahmoud.id, s.yousef.id],
+    halaqaIds: [s.fatiha.id, s.furqan.id, s.nour.id],
+    enableAttendancePoints: true,
+    presentPoints: 10,
+    latePoints: 4,
+    absentPoints: 0,
+  );
+  for (var d = 0; d < 7; d++) {
+    for (var i = 0; i < 8; i++) {
+      final st = s.students[i];
+      final status = (i + d) % 5 == 0 ? 'late' : ((i + d) % 7 == 0 ? 'absent' : 'present');
+      data.recordInitiativeAttendance(
+        initiativeId: s.fajrInitiative.id,
+        studentId: st.id,
+        sessionDate: dayStr(d),
+        status: status,
+        recordedBy: s.ahmad.fullName,
+      );
+    }
+  }
   _tick(); data.addCommunityEvent(
     mosqueId: s.mosque.id, title: 'درس في تفسير جزء عمّ', description: 'شرح ميسّر لسور جزء عمّ',
     eventType: 'lesson', timingType: 'prayer_linked', prayerName: 'maghrib', prayerRelation: 'after',

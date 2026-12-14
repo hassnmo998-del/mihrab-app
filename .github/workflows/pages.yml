@@ -117,10 +117,12 @@ jobs:
             echo "::warning::No release carries mihrab-web.zip yet; deploying without /app/"
           fi
 
-      # رقم آخر إصدار وعدد التحميلات لحظة النشر: تعرضهما الصفحة فوراً دون انتظار GitHub API
+      # رقم آخر إصدار وإجمالي الأجهزة المسجلة لحظة النشر: تعرضهما الصفحة فوراً دون انتظار Supabase
       - name: Write site data
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           gh api "repos/${{ github.repository }}/releases?per_page=100" > temp_releases.json
           node .github/scripts/site-data.js temp_releases.json > website/site-data.json

@@ -1,23 +1,29 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../presentation/widgets/profile_image_picker.dart';
-import '../../../presentation/widgets/widgets.dart';
 import '../../../services/data_service.dart';
-import '../../../widgets/printable_badge_dialog.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../widgets/admin_glass_sheets.dart';
 
 class AdminSheikhsTab extends StatefulWidget {
   final Mosque mosque;
   final List<Sheikh> sheikhs;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const AdminSheikhsTab({
     super.key,
     required this.mosque,
     required this.sheikhs,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -25,410 +31,444 @@ class AdminSheikhsTab extends StatefulWidget {
 }
 
 class _AdminSheikhsTabState extends State<AdminSheikhsTab> {
-  void _showAddSheikhModal(BuildContext context, DataService data) {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    File? pickedImage;
-
-    showDialog(
+  Future<void> _showSheikhFormSheet(
+    BuildContext context,
+    DataService data, {
+    Sheikh? editing,
+  }) async {
+    final created = await showMihrabGlassSheet<Sheikh>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setMState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            widget.mosque.gender == 'female' ? 'إضافة معلمة حلقة جديدة' : 'إضافة شيخ حلقة جديد',
-            style: AppTypography.dialogTitle(context),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 6),
-                ProfileImagePicker(
-                  selectedImageFile: pickedImage,
-                  fallbackName: nameCtrl.text,
-                  radius: 44,
-                  onImageChanged: (file) => setMState(() => pickedImage = file),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم الكامل *'),
-                  onChanged: (_) => setMState(() {}),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'رقم الهاتف *'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              ),
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                final phone = phoneCtrl.text.trim();
-                if (name.isEmpty || phone.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى إدخال الاسم ورقم الهاتف')),
-                  );
-                  return;
-                }
-                final newSheikh = data.addSheikh(
-                  widget.mosque.id,
-                  name,
-                  phone,
-                  profileImageUrl: pickedImage?.path,
-                );
-                Navigator.pop(ctx);
-                showDialog(
-                  context: context,
-                  builder: (_) => PrintableBadgeDialog(
-                    title: 'بطاقة المحفظ المعتمد والباركود',
-                    name: newSheikh.fullName,
-                    roleLabel: 'محفظ معتمد',
-                    mosqueName: widget.mosque.name,
-                    code: newSheikh.code,
-                    profileImageUrl: newSheikh.profileImageUrl,
-                  ),
-                );
-              },
-              child: Text('إضافة وتوليد الكود', style: AppTypography.buttonText()),
-            ),
-          ],
-        ),
+      builder: (_) => _SheikhFormSheet(
+        mosque: widget.mosque,
+        data: data,
+        editing: editing,
       ),
+    );
+    if (created != null && context.mounted) {
+      _showSheikhQr(context, created);
+    }
+  }
+
+  void _showSheikhQr(BuildContext context, Sheikh sheikh) {
+    final isFemale = widget.mosque.isWomenSection;
+    showMihrabQrSheet(
+      context: context,
+      title: isFemale ? 'باركود المعلمة' : 'باركود الشيخ',
+      name: sheikh.fullName,
+      subtitle: '${isFemale ? "معلمة حلقة" : "شيخ حلقة"} • ${widget.mosque.name}',
+      profileImageUrl: sheikh.profileImageUrl,
+      code: sheikh.code,
+      icon: Icons.qr_code_2_rounded,
     );
   }
 
-  void _showEditSheikhModal(BuildContext context, DataService data, Sheikh sheikh) {
-    final nameCtrl = TextEditingController(text: sheikh.fullName);
-    final phoneCtrl = TextEditingController(text: sheikh.phone ?? '');
-    File? pickedImage;
-    String? currentImageUrl = sheikh.profileImageUrl;
+  void _showSheikhDetails(
+    BuildContext context,
+    DataService data,
+    Sheikh sheikh,
+    int studentCount,
+  ) {
+    final isFemale = widget.mosque.isWomenSection;
+    final assignedHalaqat = data
+        .getHalaqat(mosqueId: widget.mosque.id)
+        .where((h) => h.sheikhId == sheikh.id)
+        .map((h) => h.name)
+        .toList();
 
-    showDialog(
+    showMihrabQrSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setMState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('تعديل بيانات المحفظ', style: AppTypography.dialogTitle(context)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 6),
-                ProfileImagePicker(
-                  selectedImageFile: pickedImage,
-                  initialImageUrl: currentImageUrl,
-                  fallbackName: nameCtrl.text,
-                  radius: 44,
-                  onImageChanged: (file) {
-                    setMState(() {
-                      pickedImage = file;
-                      if (file == null) currentImageUrl = null;
-                    });
-                  },
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم الكامل *'),
-                  onChanged: (_) => setMState(() {}),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'رقم الهاتف *'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              ),
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                final phone = phoneCtrl.text.trim();
-                if (name.isEmpty || phone.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى إدخال الاسم ورقم الهاتف')),
-                  );
-                  return;
-                }
-                final finalPath = pickedImage != null ? pickedImage!.path : currentImageUrl;
-                data.updateSheikh(
-                  sheikhId: sheikh.id,
-                  fullName: name,
-                  phone: phone,
-                  profileImageUrl: finalPath,
-                );
-                Navigator.pop(ctx);
-              },
-              child: Text('حفظ التعديلات', style: AppTypography.buttonText()),
-            ),
-          ],
+      title: isFemale ? 'تفاصيل المعلمة' : 'تفاصيل الشيخ',
+      name: sheikh.fullName,
+      subtitle: widget.mosque.name,
+      profileImageUrl: sheikh.profileImageUrl,
+      code: sheikh.code,
+      icon: Icons.person_outline_rounded,
+      details: [
+        MihrabSheetDetailItem(
+          icon: Icons.phone_outlined,
+          label: 'رقم الهاتف',
+          value: (sheikh.phone != null && sheikh.phone!.trim().isNotEmpty)
+              ? sheikh.phone!.trim()
+              : 'غير مسجّل',
         ),
-      ),
+        MihrabSheetDetailItem(
+          icon: Icons.groups_outlined,
+          label: isFemale ? 'عدد الطالبات' : 'عدد الطلاب',
+          value: '$studentCount',
+        ),
+        if (assignedHalaqat.isNotEmpty)
+          MihrabSheetDetailItem(
+            icon: Icons.menu_book_outlined,
+            label: 'الحلقات',
+            value: assignedHalaqat.join('، '),
+          ),
+      ],
     );
   }
 
-  void _confirmDeleteSheikh(BuildContext context, DataService data, Sheikh sheikh) {
-    showDialog(
+  Future<void> _confirmDeleteSheikh(
+    BuildContext context,
+    DataService data,
+    Sheikh sheikh,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('تأكيد الحذف', style: AppTypography.dialogTitle(context)),
-        content: Text(
+      title: widget.mosque.isWomenSection ? 'حذف المعلمة' : 'حذف الشيخ',
+      message:
           'هل تريد حذف "${sheikh.fullName}"؟ سيتم فك ارتباطه بالحلقات التابعة له.',
-          style: AppTypography.verveSubtitle(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              data.deleteSheikh(sheikh.id);
-              Navigator.pop(ctx);
-            },
-            child: Text('حذف', style: AppTypography.buttonText()),
-          ),
-        ],
-      ),
+      confirmLabel: 'حذف',
     );
+    if (confirmed == true) {
+      data.deleteSheikh(sheikh.id);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final isFemale = widget.mosque.isWomenSection;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Verve Header
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+        AdminSectionHeader(
+          title: isFemale ? 'معلمات المسجد' : 'مشايخ المسجد',
+          count: widget.sheikhs.length,
+          onBack: widget.onBack,
+          bottomRow: Row(
             children: [
-              Text(
-                'المشايخ والمعلمات المعتمدون (${widget.sheikhs.length})',
-                style: AppTypography.verveHeaderTitle(context),
-              ),
-              ElevatedButton.icon(
-                onPressed: () => _showAddSheikhModal(context, data),
-                icon: const Icon(Icons.person_add, size: 18),
-                label: Text(
-                  widget.mosque.gender == 'female' ? 'إضافة معلمة حلقة' : 'إضافة شيخ جديد',
-                  style: AppTypography.buttonText(),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.terracottaPrimary,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                ),
+              AdminHeaderActionPill(
+                key: const ValueKey('adminAddSheikhButton'),
+                label: isFemale ? 'إضافة معلمة' : 'إضافة شيخ',
+                icon: Icons.add_rounded,
+                filled: true,
+                onTap: () => _showSheikhFormSheet(context, data),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
-
-        // Verve List
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => context.read<DataService>().syncWithSupabase(),
             child: widget.sheikhs.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      48,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
                     children: [
-                      SizedBox(height: MediaQuery.of(context).size.height * 0.2),
                       Center(
                         child: Text(
-                          'لا يوجد مشايخ أو معلمات مضافين بالمسجد',
-                          style: AppTypography.verveSubtitle(context),
+                          isFemale
+                              ? 'لا توجد معلمات مضافات في المسجد بعد'
+                              : 'لا يوجد مشايخ مضافون في المسجد بعد',
+                          style: AppTypography.font(
+                            fontSize: 14,
+                            color: textSecondary,
+                          ),
                         ),
                       ),
                     ],
                   )
-                : ListView.separated(
+                : MihrabResponsiveListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      6,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
+                    maxColumns: 2,
+                    twoColAt: 720,
+                    maxContentWidth: 1160,
+                    horizontalGap: 12,
+                    verticalGap: 10,
                     itemCount: widget.sheikhs.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
                     itemBuilder: (context, idx) {
-              final sheikh = widget.sheikhs[idx];
-              final stCount = data.getStudents(sheikhId: sheikh.id).length;
-              final serialNumber = (idx + 1).toString().padLeft(2, '0');
+                      final sheikh = widget.sheikhs[idx];
+                      final stCount = data.getStudents(sheikhId: sheikh.id).length;
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 600;
-
-                  final serialWidget = SizedBox(
-                    width: isNarrow ? 36 : 52,
-                    child: Text(
-                      serialNumber,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTypography.verveNumber(context),
-                    ),
-                  );
-
-                  final avatarWidget = ProfileImagePicker(
-                    radius: isNarrow ? 18 : 20,
-                    isEditable: false,
-                    initialImageUrl: sheikh.profileImageUrl,
-                    fallbackName: sheikh.fullName,
-                    onImageChanged: (_) {},
-                  );
-
-                  final nameWidget = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sheikh.fullName,
-                        style: AppTypography.verveTitle(context),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${widget.mosque.gender == "female" ? "معلمة معتمدة" : "محفظ معتمد"} • $stCount طلاب مسجلين بالحلقات${sheikh.phone != null && sheikh.phone!.isNotEmpty ? " • هاتف: ${sheikh.phone}" : ""}',
-                        style: AppTypography.verveSubtitle(context),
-                      ),
-                    ],
-                  );
-
-                  final badgesWidget = Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      UnifiedBadge(
-                        label: 'كود: ${sheikh.code}',
-                        backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                        textColor: AppColors.terracottaPrimary,
-                      ),
-                    ],
-                  );
-
-                  final actionsWidget = Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(4),
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        tooltip: 'تعديل بيانات المحفظ',
-                        icon: Icon(Icons.edit_outlined, color: AppTheme.gold, size: 19),
-                        onPressed: () => _showEditSheikhModal(context, data, sheikh),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(4),
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        tooltip: 'بطاقة الاعتماد والـ QR',
-                        icon: Icon(Icons.qr_code, color: AppColors.terracottaPrimary, size: 19),
-                        onPressed: () {
-                          showDialog(
-                            context: context,
-                            builder: (_) => PrintableBadgeDialog(
-                              title: 'بطاقة اعتماد المحفظ الرسمية',
-                              name: sheikh.fullName,
-                              roleLabel: widget.mosque.gender == 'female' ? 'معلمة حلقة معتمدة' : 'شيخ حلقة معتمد',
-                              mosqueName: widget.mosque.name,
-                              code: sheikh.code,
+                      return AdminCalmCard(
+                        onTap: () =>
+                            _showSheikhDetails(context, data, sheikh, stCount),
+                        padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                ProfileImagePicker(
+                                  radius: 21,
+                                  isEditable: false,
+                                  initialImageUrl: sheikh.profileImageUrl,
+                                  fallbackName: sheikh.fullName,
+                                  onImageChanged: (_) {},
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        sheikh.fullName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.font(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${isFemale ? "عدد الطالبات" : "عدد الطلاب"}: $stCount',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.font(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(4),
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        tooltip: 'حذف',
-                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 19),
-                        onPressed: () => _confirmDeleteSheikh(context, data, sheikh),
-                      ),
-                    ],
-                  );
-
-                  if (isNarrow) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              serialWidget,
-                              const SizedBox(width: 6),
-                              avatarWidget,
-                              const SizedBox(width: 10),
-                              Expanded(child: nameWidget),
-                              actionsWidget,
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 42),
-                            child: badgesWidget,
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        serialWidget,
-                        const SizedBox(width: 8),
-                        avatarWidget,
-                        const SizedBox(width: 12),
-                        Expanded(flex: 4, child: nameWidget),
-                        Expanded(flex: 2, child: badgesWidget),
-                        actionsWidget,
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+                            const SizedBox(height: 10),
+                            Divider(
+                              height: 1,
+                              thickness: 0.75,
+                              color: primary.withValues(
+                                alpha: isDark ? 0.18 : 0.12,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                AdminCardIconAction(
+                                  icon: Icons.edit_outlined,
+                                  tooltip: 'تعديل',
+                                  color: AppColors.goldDark,
+                                  onPressed: () => _showSheikhFormSheet(
+                                    context,
+                                    data,
+                                    editing: sheikh,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AdminCardIconAction(
+                                  icon: Icons.qr_code_2_rounded,
+                                  tooltip: 'باركود',
+                                  color: primary,
+                                  onPressed: () =>
+                                      _showSheikhQr(context, sheikh),
+                                ),
+                                const SizedBox(width: 8),
+                                AdminCardIconAction(
+                                  icon: Icons.delete_outline_rounded,
+                                  tooltip: 'حذف',
+                                  color: Colors.redAccent,
+                                  onPressed: () => _confirmDeleteSheikh(
+                                    context,
+                                    data,
+                                    sheikh,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
+
+class _SheikhFormSheet extends StatefulWidget {
+  final Mosque mosque;
+  final DataService data;
+  final Sheikh? editing;
+
+  const _SheikhFormSheet({
+    required this.mosque,
+    required this.data,
+    this.editing,
+  });
+
+  @override
+  State<_SheikhFormSheet> createState() => _SheikhFormSheetState();
+}
+
+class _SheikhFormSheetState extends State<_SheikhFormSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  File? _pickedImage;
+  String? _currentImageUrl;
+  String? _errorText;
+
+  bool get _isEditing => widget.editing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.editing?.fullName ?? '');
+    _phoneCtrl = TextEditingController(text: widget.editing?.phone ?? '');
+    _currentImageUrl = widget.editing?.profileImageUrl;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    if (name.isEmpty || phone.isEmpty) {
+      setState(() => _errorText = 'يرجى إدخال الاسم ورقم الهاتف');
+      return;
+    }
+
+    if (_isEditing) {
+      final finalPath = _pickedImage != null ? _pickedImage!.path : _currentImageUrl;
+      widget.data.updateSheikh(
+        sheikhId: widget.editing!.id,
+        fullName: name,
+        phone: phone,
+        profileImageUrl: finalPath,
+      );
+      Navigator.of(context).pop();
+    } else {
+      final created = widget.data.addSheikh(
+        widget.mosque.id,
+        name,
+        phone,
+        profileImageUrl: _pickedImage?.path,
+      );
+      Navigator.of(context).pop(created);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final isFemale = widget.mosque.isWomenSection;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return MihrabGlassSheetContainer(
+      title: _isEditing
+          ? (isFemale ? 'تعديل بيانات المعلمة' : 'تعديل بيانات الشيخ')
+          : (isFemale ? 'إضافة معلمة' : 'إضافة شيخ'),
+      icon: _isEditing ? Icons.edit_outlined : Icons.person_add_alt_1_outlined,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ProfileImagePicker(
+            selectedImageFile: _pickedImage,
+            initialImageUrl: _currentImageUrl,
+            fallbackName: _nameCtrl.text,
+            radius: 42,
+            onImageChanged: (file) {
+              setState(() {
+                _pickedImage = file;
+                if (file == null) _currentImageUrl = null;
+              });
+            },
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _nameCtrl,
+            style: AppTypography.font(fontSize: 14, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'الاسم الكامل *',
+              prefixIcon: Icons.person_outline_rounded,
+            ),
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+              setState(() {});
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            style: AppTypography.font(fontSize: 14, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'رقم الهاتف *',
+              prefixIcon: Icons.phone_outlined,
+            ),
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+            },
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _errorText!,
+              style: AppTypography.font(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.redAccent,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'إلغاء',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: textSecondary,
+            ),
+          ),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+          ),
+          onPressed: _submit,
+          child: Text(
+            _isEditing ? 'حفظ التعديلات' : 'إضافة',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

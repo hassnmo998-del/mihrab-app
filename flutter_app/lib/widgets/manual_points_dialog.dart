@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
-import '../presentation/widgets/widgets.dart';
+import '../screens/admin/widgets/admin_glass_sheets.dart';
 import '../services/data_service.dart';
 
 /// الحد الأقصى المسموح للحركة اليدوية الواحدة (إضافة أو خصم).
@@ -51,7 +52,8 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
 
   /// الرصيد الحالي مقروءاً من المصدر الحيّ لضمان تحديثه بعد كل حركة.
   int _currentPoints(DataService data) {
-    final live = data.getStudents(mosqueId: widget.student.mosqueId)
+    final live = data
+        .getStudents(mosqueId: widget.student.mosqueId)
         .where((s) => s.id == widget.student.id);
     return live.isEmpty ? widget.student.totalPoints : live.first.totalPoints;
   }
@@ -95,30 +97,35 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
     final current = _currentPoints(data);
-    final surfaceSoft = isDark ? Colors.white10 : const Color(0xFFF1F5F9);
-    final statusColor = _statusIsError ? AppColors.attendanceAbsent : AppColors.emeraldSuccess;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final statusColor =
+        _statusIsError ? AppColors.attendanceAbsent : AppColors.emeraldSuccess;
 
-    return UnifiedDialog(
-      icon: Icons.exposure,
-      iconColor: AppColors.gold,
+    return MihrabGlassSheetContainer(
       title: 'الوضع اليدوي للنقاط',
+      icon: Icons.exposure,
+      accentColor: primary,
       showCloseButton: true,
-      maxWidth: 380,
-      content: Column(
+      body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           // الطالب ورصيده الحالي
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s14,
-              vertical: AppSpacing.s12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
-              color: surfaceSoft,
-              borderRadius: AppRadius.md,
+              color: Color.alphaBlend(
+                primary.withValues(alpha: isDark ? 0.10 : 0.06),
+                isDark ? AppColors.darkCard : Colors.white,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: primary.withValues(alpha: isDark ? 0.30 : 0.20),
+              ),
             ),
             child: Row(
               children: [
@@ -127,19 +134,33 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
                     widget.student.fullName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTypography.verveTitle(context),
+                    style: AppTypography.font(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.s8),
-                UnifiedBadge(
-                  label: 'الرصيد: $current',
-                  backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                  textColor: AppColors.goldDark,
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: isDark ? 0.22 : 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'الرصيد: $current',
+                    style: AppTypography.font(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: primary,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: 14),
 
           TextField(
             key: const ValueKey('manualPointsAmountField'),
@@ -151,17 +172,23 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(5),
             ],
-            style: AppTypography.titleBold(context, fontSize: 22),
-            decoration: const InputDecoration(
-              labelText: 'عدد النقاط',
+            style: AppTypography.font(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+            decoration: adminInputDecoration(
+              context,
+              label: 'عدد النقاط',
+            ).copyWith(
               floatingLabelAlignment: FloatingLabelAlignment.center,
-              contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
             onChanged: (_) {
               if (_statusMessage != null) setState(() => _statusMessage = null);
             },
           ),
-          const SizedBox(height: AppSpacing.s14),
+          const SizedBox(height: 14),
 
           Row(
             children: [
@@ -174,7 +201,7 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
                   onPressed: () => _apply(data, -1),
                 ),
               ),
-              const SizedBox(width: AppSpacing.s10),
+              const SizedBox(width: 10),
               Expanded(
                 child: _ActionButton(
                   key: const ValueKey('manualPointsAddButton'),
@@ -188,17 +215,20 @@ class _ManualPointsDialogState extends State<ManualPointsDialog> {
           ),
 
           if (_statusMessage != null) ...[
-            const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: 12),
             Text(
               _statusMessage!,
               key: const ValueKey('manualPointsStatus'),
               textAlign: TextAlign.center,
-              style: AppTypography.bodyRegular(context, fontSize: 12.5, color: statusColor),
+              style: AppTypography.font(
+                fontSize: 12.8,
+                fontWeight: FontWeight.w700,
+                color: statusColor,
+              ),
             ),
           ],
         ],
       ),
-      actions: const [],
     );
   }
 }
@@ -223,25 +253,32 @@ class _ActionButton extends StatelessWidget {
     return ElevatedButton.icon(
       onPressed: onPressed,
       icon: Icon(icon, size: 20),
-      label: Text(label, style: AppTypography.buttonText()),
+      label: Text(
+        label,
+        style: AppTypography.font(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
         elevation: 0,
         shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
+        padding: const EdgeInsets.symmetric(vertical: 12),
       ),
     );
   }
 }
 
-/// عرض نافذة الوضع اليدوي للنقاط لطالب محدد.
+/// عرض نافذة الوضع اليدوي للنقاط لطالب محدد (نافذة سفلية زجاجية عائمة).
 Future<void> showManualPointsDialog({
   required BuildContext context,
   required Student student,
   String? actorName,
 }) {
-  return showDialog<void>(
+  return showMihrabGlassSheet<void>(
     context: context,
     builder: (_) => ManualPointsDialog(
       student: student,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/data_service.dart';
 import '../design_studio/models/badge_design_config.dart';
 import '../design_studio/models/poster_design_config.dart';
@@ -9,15 +11,20 @@ import '../design_studio/services/design_export_service.dart';
 import '../design_studio/widgets/badge_card_render_view.dart';
 import '../design_studio/widgets/batch_badge_sheet_dialog.dart';
 import '../design_studio/widgets/honor_poster_render_view.dart';
+import '../widgets/admin_glass_sheets.dart';
 
 class AdminDesignStudioTab extends StatefulWidget {
   final Mosque mosque;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const AdminDesignStudioTab({
     super.key,
     required this.mosque,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -25,46 +32,56 @@ class AdminDesignStudioTab extends StatefulWidget {
 }
 
 class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
-  // 0: Badges Studio, 1: Honor Posters Studio
+  // 0: بطاقات الهوية، 1: لوحات الشرف
   int _studioMode = 0;
 
-  // GlobalKeys for RepaintBoundary
   final GlobalKey _badgeBoundaryKey = GlobalKey();
   final GlobalKey _posterBoundaryKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
 
-  // --- BADGE STUDIO STATE ---
+  // حالة بطاقات الهوية
   BadgeDesignConfig _badgeConfig = const BadgeDesignConfig();
-  String _badgeScope = 'single_student'; // single_student, full_halaqa, all_students, single_sheikh, all_sheikhs
+  String _badgeScope = 'single_student';
   String? _selectedStudentId;
   String? _selectedSheikhId;
   String? _selectedHalaqaId;
+  bool _badgeTextsExpanded = false;
+  bool _badgeFieldsExpanded = false;
 
-  // --- POSTER STUDIO STATE ---
+  // حالة لوحات الشرف
   PosterDesignConfig _posterConfig = const PosterDesignConfig();
-  String _posterFilterScope = 'all_mosque'; // all_mosque, specific_halaqa, specific_competition
+  String _posterFilterScope = 'all_mosque';
   String? _posterHalaqaId;
   String? _posterCompetitionId;
   String? _spotlightStudentId;
-  late TextEditingController _titleController;
-  late TextEditingController _subtitleController;
-  late TextEditingController _posterMinistryHeaderController;
-  late TextEditingController _posterStampTextController;
-  late TextEditingController _badgeSubHeaderController;
-  late TextEditingController _badgeFooterNoteController;
+  bool _posterTextsExpanded = false;
+  bool _posterFieldsExpanded = false;
+
+  late final TextEditingController _titleController;
+  late final TextEditingController _subtitleController;
+  late final TextEditingController _posterMinistryHeaderController;
+  late final TextEditingController _posterStampTextController;
+  late final TextEditingController _badgeSubHeaderController;
+  late final TextEditingController _badgeFooterNoteController;
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: _posterConfig.title);
     _subtitleController = TextEditingController(text: _posterConfig.subtitle);
-    _posterMinistryHeaderController = TextEditingController(text: _posterConfig.ministryHeader);
-    _posterStampTextController = TextEditingController(text: _posterConfig.stampText);
-    _badgeSubHeaderController = TextEditingController(text: _badgeConfig.customSubHeader);
-    _badgeFooterNoteController = TextEditingController(text: _badgeConfig.footerNote);
+    _posterMinistryHeaderController =
+        TextEditingController(text: _posterConfig.ministryHeader);
+    _posterStampTextController =
+        TextEditingController(text: _posterConfig.stampText);
+    _badgeSubHeaderController =
+        TextEditingController(text: _badgeConfig.customSubHeader);
+    _badgeFooterNoteController =
+        TextEditingController(text: _badgeConfig.footerNote);
   }
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _titleController.dispose();
     _subtitleController.dispose();
     _posterMinistryHeaderController.dispose();
@@ -82,242 +99,139 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
     final halaqat = data.getHalaqat(mosqueId: widget.mosque.id);
     final competitions = data.getCompetitions(mosqueId: widget.mosque.id);
 
-    // Ensure defaults
-    if (_selectedStudentId == null && students.isNotEmpty) {
+    if ((_selectedStudentId == null ||
+            !students.any((s) => s.id == _selectedStudentId)) &&
+        students.isNotEmpty) {
       _selectedStudentId = students.first.id;
     }
-    if (_selectedSheikhId == null && sheikhs.isNotEmpty) {
+    if ((_selectedSheikhId == null ||
+            !sheikhs.any((s) => s.id == _selectedSheikhId)) &&
+        sheikhs.isNotEmpty) {
       _selectedSheikhId = sheikhs.first.id;
     }
-    if (_selectedHalaqaId == null && halaqat.isNotEmpty) {
+    if ((_selectedHalaqaId == null ||
+            !halaqat.any((h) => h.id == _selectedHalaqaId)) &&
+        halaqat.isNotEmpty) {
       _selectedHalaqaId = halaqat.first.id;
     }
-    if (_spotlightStudentId == null && students.isNotEmpty) {
+    if ((_spotlightStudentId == null ||
+            !students.any((s) => s.id == _spotlightStudentId)) &&
+        students.isNotEmpty) {
       _spotlightStudentId = students.first.id;
     }
-    if (_posterHalaqaId == null && halaqat.isNotEmpty) {
+    if ((_posterHalaqaId == null ||
+            !halaqat.any((h) => h.id == _posterHalaqaId)) &&
+        halaqat.isNotEmpty) {
       _posterHalaqaId = halaqat.first.id;
     }
-    if (_posterCompetitionId == null && competitions.isNotEmpty) {
+    if ((_posterCompetitionId == null ||
+            !competitions.any((c) => c.id == _posterCompetitionId)) &&
+        competitions.isNotEmpty) {
       _posterCompetitionId = competitions.first.id;
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).primaryColor;
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Institutional Banner Header
-          _buildInstitutionalHeader(isDark),
-          const SizedBox(height: 16),
-
-          // Studio Mode Switcher
-          _buildModeSegmentedSelector(isDark),
-          const SizedBox(height: 20),
-
-          // Studio View
-          if (_studioMode == 0)
-            _buildBadgeStudioContent(
-              students: students,
-              sheikhs: sheikhs,
-              halaqat: halaqat,
-              isDark: isDark,
-              primaryColor: primaryColor,
-            )
-          else
-            _buildPosterStudioContent(
-              students: students,
-              halaqat: halaqat,
-              competitions: competitions,
-              isDark: isDark,
-              primaryColor: primaryColor,
-            ),
-        ],
-      ),
-    );
-  }
-
-  // =========================================================================
-  // Top Headers & Selectors
-  // =========================================================================
-
-  Widget _buildInstitutionalHeader(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF281423), const Color(0xFF140D13)]
-              : [AppColors.goldSoftBg, const Color(0xFFF7EFE1)],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdminSectionHeader(
+          title: 'تصميم البطاقات',
+          onBack: widget.onBack,
         ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.gold.withValues(alpha: 0.45), width: 1.5),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.gold.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.gold, width: 1.5),
-            ),
-            child: Icon(Icons.palette_outlined, color: AppColors.goldDark, size: 28),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+
+        // مبدّل الوضع الزجاجي البسيط
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: MihrabGlass.cardFill(context),
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.34 : 0.24),
+                  ),
+                ),
+                child: Row(
                   children: [
-                    Text(
-                      'مركز التصاميم والطباعة المعتمدة',
-                      style: AppTypography.font(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : AppColors.obsidianEspresso,
-                      ),
+                    _StudioModePill(
+                      label: 'بطاقات الهوية',
+                      icon: Icons.badge_outlined,
+                      selected: _studioMode == 0,
+                      onTap: () => setState(() => _studioMode = 0),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.gold,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '',
-                        style: AppTypography.font(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
+                    const SizedBox(width: 4),
+                    _StudioModePill(
+                      label: 'لوحات الشرف',
+                      icon: Icons.emoji_events_outlined,
+                      selected: _studioMode == 1,
+                      onTap: () => setState(() => _studioMode = 1),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'منظومة متكاملة لإنتاج باجات الهوية الشخصية وبوسترات التكريم والنشر الاجتماعي بدقة طباعة فائقة',
-                  style: AppTypography.font(
-                    fontSize: 12,
-                    color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildModeSegmentedSelector(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF231822) : Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildSegmentButton(
-              title: 'استوديو بطاقات وهويات الاعتماد',
-              icon: Icons.badge_outlined,
-              isSelected: _studioMode == 0,
-              onTap: () => setState(() => _studioMode = 0),
-              isDark: isDark,
-            ),
-          ),
-          Expanded(
-            child: _buildSegmentButton(
-              title: 'استوديو لوحات الشرف وبوسترات التكريم',
-              icon: Icons.emoji_events_outlined,
-              isSelected: _studioMode == 1,
-              onTap: () => setState(() => _studioMode = 1),
-              isDark: isDark,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSegmentButton({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-    required bool isDark,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? (isDark ? AppColors.goldDark : Colors.white)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: isSelected
-                  ? (isDark ? Colors.white : AppColors.goldBrownText)
-                  : (isDark ? Colors.white60 : Colors.black54),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                title,
-                style: AppTypography.font(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                  color: isSelected
-                      ? (isDark ? Colors.white : AppColors.obsidianEspresso)
-                      : (isDark ? Colors.white60 : Colors.black54),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ],
+          ),
         ),
-      ),
+
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            padding: EdgeInsets.fromLTRB(16, 4, 16, widget.bottomPadding + 24),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1020),
+                child: _studioMode == 0
+                    ? _buildBadgeStudio(
+                        context: context,
+                        students: students,
+                        sheikhs: sheikhs,
+                        halaqat: halaqat,
+                        isDark: isDark,
+                        primary: primary,
+                        textPrimary: textPrimary,
+                        textSecondary: textSecondary,
+                      )
+                    : _buildPosterStudio(
+                        context: context,
+                        students: students,
+                        halaqat: halaqat,
+                        competitions: competitions,
+                        isDark: isDark,
+                        primary: primary,
+                        textPrimary: textPrimary,
+                        textSecondary: textSecondary,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   // =========================================================================
-  // SUB-STUDIO 1: BADGE STUDIO
+  // 1. بطاقات الهوية
   // =========================================================================
 
-  Widget _buildBadgeStudioContent({
+  Widget _buildBadgeStudio({
+    required BuildContext context,
     required List<Student> students,
     required List<Sheikh> sheikhs,
     required List<Halaqa> halaqat,
     required bool isDark,
-    required Color primaryColor,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
   }) {
-    // Determine active preview person
     Student? previewStudent;
     Sheikh? previewSheikh;
     String previewName = 'اسم الشخص';
@@ -330,30 +244,36 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
     String? previewImage;
 
     if (_badgeScope == 'single_sheikh' || _badgeScope == 'all_sheikhs') {
-      previewSheikh = sheikhs.where((s) => s.id == _selectedSheikhId).firstOrNull ?? sheikhs.firstOrNull;
+      previewSheikh =
+          sheikhs.where((s) => s.id == _selectedSheikhId).firstOrNull ??
+              sheikhs.firstOrNull;
       if (previewSheikh != null) {
         previewName = previewSheikh.fullName;
-        previewRole = 'محفّظ / معلّم';
+        previewRole = widget.mosque.isWomenSection ? 'معلمة' : 'شيخ حلقة';
         previewCode = previewSheikh.code;
         previewPhone = previewSheikh.phone;
         previewImage = previewSheikh.profileImageUrl;
       }
     } else {
       if (_badgeScope == 'full_halaqa') {
-        final halaqaStudents = students.where((s) => s.halaqaId == _selectedHalaqaId).toList();
+        final halaqaStudents =
+            students.where((s) => s.halaqaId == _selectedHalaqaId).toList();
         previewStudent = halaqaStudents.firstOrNull ?? students.firstOrNull;
       } else {
-        previewStudent = students.where((s) => s.id == _selectedStudentId).firstOrNull ?? students.firstOrNull;
+        previewStudent =
+            students.where((s) => s.id == _selectedStudentId).firstOrNull ??
+                students.firstOrNull;
       }
 
       if (previewStudent != null) {
         previewName = previewStudent.fullName;
-        previewRole = 'طالب بالمسجد';
+        previewRole = widget.mosque.isWomenSection ? 'طالبة بالمسجد' : 'طالب بالمسجد';
         previewCode = previewStudent.code;
         previewPhone = previewStudent.phone;
         previewBirthDate = previewStudent.birthDate;
         previewImage = previewStudent.profileImageUrl;
-        final h = halaqat.where((x) => x.id == previewStudent!.halaqaId).firstOrNull;
+        final h =
+            halaqat.where((x) => x.id == previewStudent!.halaqaId).firstOrNull;
         previewHalaqa = h?.name;
         if (h?.sheikhId != null) {
           final sh = sheikhs.where((s) => s.id == h!.sheikhId).firstOrNull;
@@ -366,182 +286,459 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
         _badgeScope == 'full_halaqa' ||
         _badgeScope == 'all_sheikhs';
 
+    final previewColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'المعاينة',
+              style: AppTypography.font(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: textPrimary,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              _badgeConfig.orientation == BadgeOrientation.portrait
+                  ? 'طولي'
+                  : 'عرضي',
+              style: AppTypography.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: primary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // ارتفاع ثابت لمنصة المعاينة حتى لا يقفز أو يرتجف التمرير عند تبديل العناصر الظاهرة
+        SizedBox(
+          key: const ValueKey('badgePreviewStage'),
+          height: _badgeConfig.orientation == BadgeOrientation.portrait
+              ? 380
+              : 230,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: RepaintBoundary(
+                key: _badgeBoundaryKey,
+                child: BadgeCardRenderView(
+                  name: previewName,
+                  roleLabel: previewRole,
+                  code: previewCode,
+                  mosqueName: widget.mosque.name,
+                  halaqaName: previewHalaqa,
+                  sheikhName: previewSheikhName,
+                  phone: previewPhone,
+                  birthDate: previewBirthDate,
+                  profileImageUrl: previewImage,
+                  config: _badgeConfig,
+                  isDark: isDark,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.share_rounded, size: 17),
+                label: Text(
+                  'مشاركة البطاقة',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () {
+                  DesignExportService.shareDesign(
+                    context: context,
+                    boundaryKey: _badgeBoundaryKey,
+                    fileNamePrefix: 'badge_$previewCode',
+                    shareMessage:
+                        'بطاقة الاعتماد - ${widget.mosque.name}\nالاسم: $previewName\nالكود: $previewCode',
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            AdminHeaderIconPill(
+              tooltip: 'حفظ كصورة',
+              icon: Icons.download_rounded,
+              onTap: () {
+                DesignExportService.saveToDevice(
+                  context: context,
+                  boundaryKey: _badgeBoundaryKey,
+                  fileNamePrefix: 'badge_$previewCode',
+                );
+              },
+            ),
+          ],
+        ),
+        if (isBatch) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            icon: Icon(Icons.print_outlined, size: 18, color: primary),
+            label: Text(
+              _badgeScope == 'all_students'
+                  ? 'طباعة مجمعة (${students.length} بطاقة)'
+                  : _badgeScope == 'full_halaqa'
+                      ? 'طباعة مجمعة للحلقة'
+                      : 'طباعة مجمعة (${sheikhs.length} بطاقة)',
+              style: AppTypography.font(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                color: primary,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: primary.withValues(alpha: 0.45)),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: const StadiumBorder(),
+            ),
+            onPressed: () => _openBatchSheetDialog(students, sheikhs, halaqat),
+          ),
+        ],
+      ],
+    );
+
+    final controlsColumn = _buildBadgeControls(
+      context: context,
+      students: students,
+      sheikhs: sheikhs,
+      halaqat: halaqat,
+      isDark: isDark,
+      primary: primary,
+      textPrimary: textPrimary,
+      textSecondary: textSecondary,
+    );
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth > 850;
-
-        return Flex(
-          direction: isWide ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        if (constraints.maxWidth > 850) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: controlsColumn),
+              const SizedBox(width: 24),
+              Expanded(flex: 6, child: previewColumn),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Controls Column
-            Expanded(
-              flex: isWide ? 5 : 0,
-              child: _buildBadgeControls(
-                students: students,
-                sheikhs: sheikhs,
-                halaqat: halaqat,
-                isDark: isDark,
-              ),
+            previewColumn,
+            const SizedBox(height: 18),
+            Divider(
+              height: 1,
+              color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
             ),
-            if (isWide) const SizedBox(width: 20) else const SizedBox(height: 24),
-
-            // Live Preview & Action Buttons Column
-            Expanded(
-              flex: isWide ? 6 : 0,
-              child: Column(
-                children: [
-                  // Preview Canvas
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF191218) : Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'المعاينة الحية للبطاقة',
-                              style: AppTypography.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white70 : Colors.black87,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.gold.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _badgeConfig.orientation == BadgeOrientation.portrait ? 'طولي (صدر)' : 'عرضي (جيب)',
-                                style: AppTypography.font(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.goldDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Center(
-                          child: RepaintBoundary(
-                            key: _badgeBoundaryKey,
-                            child: BadgeCardRenderView(
-                              name: previewName,
-                              roleLabel: previewRole,
-                              code: previewCode,
-                              mosqueName: widget.mosque.name,
-                              halaqaName: previewHalaqa,
-                              sheikhName: previewSheikhName,
-                              phone: previewPhone,
-                              birthDate: previewBirthDate,
-                              profileImageUrl: previewImage,
-                              config: _badgeConfig,
-                              isDark: isDark,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Actions
-                  Row(
-                    children: [
-                      // Direct Single Share
-                      Expanded(
-                        child: FilledButton.icon(
-                          icon: const Icon(Icons.share_rounded, size: 18),
-                          label: const Text('مشاركة البطاقة (WhatsApp)'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.terracottaPrimary,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          onPressed: () {
-                            DesignExportService.shareDesign(
-                              context: context,
-                              boundaryKey: _badgeBoundaryKey,
-                              fileNamePrefix: 'badge_$previewCode',
-                              shareMessage: '''
-بطاقة الاعتماد الرسمية الصادرة عن ${widget.mosque.name}:
-الاسم: $previewName
-الدور: $previewRole
-الكود: $previewCode
-''',
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-
-                      // Save PNG
-                      IconButton.filledTonal(
-                        icon: const Icon(Icons.download_rounded),
-                        tooltip: 'حفظ كصورة عالية الدقة',
-                        style: IconButton.styleFrom(
-                          padding: const EdgeInsets.all(14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: () {
-                          DesignExportService.saveToDevice(
-                            context: context,
-                            boundaryKey: _badgeBoundaryKey,
-                            fileNamePrefix: 'badge_$previewCode',
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-
-                  // Batch Print Trigger if applicable
-                  if (isBatch) ...[
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.print_outlined, size: 20),
-                        label: Text(
-                          _badgeScope == 'all_students'
-                              ? 'طباعة مجمعة لجميع طلاب المسجد (${students.length} بطاقة)'
-                              : _badgeScope == 'full_halaqa'
-                                  ? 'طباعة مجمعة لطلاب الحلقة المحددة'
-                                  : 'طباعة مجمعة لجميع مشايخ المسجد (${sheikhs.length} بطاقة)',
-                          style: AppTypography.font(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: AppColors.gold, width: 1.5),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: () {
-                          _openBatchSheetDialog(students, sheikhs, halaqat);
-                        },
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            const SizedBox(height: 16),
+            controlsColumn,
           ],
         );
       },
     );
   }
 
-  void _openBatchSheetDialog(List<Student> students, List<Sheikh> sheikhs, List<Halaqa> halaqat) {
+  Widget _buildBadgeControls({
+    required BuildContext context,
+    required List<Student> students,
+    required List<Sheikh> sheikhs,
+    required List<Halaqa> halaqat,
+    required bool isDark,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    final divider = Divider(
+      height: 24,
+      color: primary.withValues(alpha: isDark ? 0.18 : 0.12),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel('المستهدف', textPrimary),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _badgeScope,
+          dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+          decoration: adminInputDecoration(context, label: 'الفئة'),
+          items: [
+            DropdownMenuItem(
+              value: 'single_student',
+              child: Text('طالب محدد', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'full_halaqa',
+              child: Text('حلقة كاملة', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'all_students',
+              child: Text('جميع الطلاب (طباعة جماعية)', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'single_sheikh',
+              child: Text('شيخ محدد', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'all_sheikhs',
+              child: Text('جميع المشايخ', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+          ],
+          onChanged: (val) {
+            if (val != null) setState(() => _badgeScope = val);
+          },
+        ),
+        if (_badgeScope == 'single_student' && students.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedStudentId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'الطالب'),
+            items: students
+                .map(
+                  (s) => DropdownMenuItem(
+                    value: s.id,
+                    child: Text(
+                      s.fullName,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _selectedStudentId = val),
+          ),
+        ],
+        if (_badgeScope == 'full_halaqa' && halaqat.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedHalaqaId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'الحلقة'),
+            items: halaqat
+                .map(
+                  (h) => DropdownMenuItem(
+                    value: h.id,
+                    child: Text(
+                      h.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _selectedHalaqaId = val),
+          ),
+        ],
+        if (_badgeScope == 'single_sheikh' && sheikhs.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedSheikhId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'الشيخ'),
+            items: sheikhs
+                .map(
+                  (s) => DropdownMenuItem(
+                    value: s.id,
+                    child: Text(
+                      s.fullName,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _selectedSheikhId = val),
+          ),
+        ],
+
+        divider,
+
+        _sectionLabel('الشكل واللون', textPrimary),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _choicePill(
+              label: 'طولي (تعليق)',
+              selected: _badgeConfig.orientation == BadgeOrientation.portrait,
+              primary: primary,
+              isDark: isDark,
+              textPrimary: textPrimary,
+              onTap: () => setState(
+                () => _badgeConfig = _badgeConfig.copyWith(
+                  orientation: BadgeOrientation.portrait,
+                ),
+              ),
+            ),
+            _choicePill(
+              label: 'عرضي (جيب)',
+              selected: _badgeConfig.orientation == BadgeOrientation.landscape,
+              primary: primary,
+              isDark: isDark,
+              textPrimary: textPrimary,
+              onTap: () => setState(
+                () => _badgeConfig = _badgeConfig.copyWith(
+                  orientation: BadgeOrientation.landscape,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            _buildThemeChip(
+              label: 'ذهبي',
+              isSelected:
+                  _badgeConfig.themeVariant == BadgeThemeVariant.ministerialGold,
+              color: AppColors.goldDark,
+              isDark: isDark,
+              onTap: () => setState(
+                () => _badgeConfig = _badgeConfig.copyWith(
+                  themeVariant: BadgeThemeVariant.ministerialGold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildThemeChip(
+              label: 'زمردي',
+              isSelected:
+                  _badgeConfig.themeVariant == BadgeThemeVariant.quranicEmerald,
+              color: AppColors.emeraldPrimary,
+              isDark: isDark,
+              onTap: () => setState(
+                () => _badgeConfig = _badgeConfig.copyWith(
+                  themeVariant: BadgeThemeVariant.quranicEmerald,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildThemeChip(
+              label: 'داكن',
+              isSelected:
+                  _badgeConfig.themeVariant == BadgeThemeVariant.executiveDark,
+              color: isDark ? Colors.white70 : const Color(0xFF2B2430),
+              isDark: isDark,
+              onTap: () => setState(
+                () => _badgeConfig = _badgeConfig.copyWith(
+                  themeVariant: BadgeThemeVariant.executiveDark,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        divider,
+
+        // قسم قابل للطي: النصوص
+        _buildCollapsibleHeader(
+          title: 'النصوص والعناوين',
+          expanded: _badgeTextsExpanded,
+          primary: primary,
+          textPrimary: textPrimary,
+          onTap: () =>
+              setState(() => _badgeTextsExpanded = !_badgeTextsExpanded),
+        ),
+        if (_badgeTextsExpanded) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _badgeSubHeaderController,
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'الترويسة العلوية'),
+            onChanged: (val) => setState(
+              () => _badgeConfig = _badgeConfig.copyWith(customSubHeader: val),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _badgeFooterNoteController,
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'الحاشية السفلية'),
+            onChanged: (val) => setState(
+              () => _badgeConfig = _badgeConfig.copyWith(footerNote: val),
+            ),
+          ),
+        ],
+
+        divider,
+
+        // قسم قابل للطي: العناصر الظاهرة
+        _buildCollapsibleHeader(
+          title: 'العناصر الظاهرة',
+          expanded: _badgeFieldsExpanded,
+          primary: primary,
+          textPrimary: textPrimary,
+          onTap: () =>
+              setState(() => _badgeFieldsExpanded = !_badgeFieldsExpanded),
+        ),
+        if (_badgeFieldsExpanded) ...[
+          const SizedBox(height: 4),
+          _buildSwitchTile('الترويسة العلوية', _badgeConfig.showMinistryHeader, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showMinistryHeader: v));
+          }),
+          _buildSwitchTile('الحاشية السفلية', _badgeConfig.showFooterNote, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showFooterNote: v));
+          }),
+          _buildSwitchTile('رمز QR', _badgeConfig.showQr, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showQr: v));
+          }),
+          _buildSwitchTile('الكود', _badgeConfig.showCode, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showCode: v));
+          }),
+          _buildSwitchTile('الحلقة', _badgeConfig.showHalaqa, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showHalaqa: v));
+          }),
+          _buildSwitchTile('الشيخ المشرف', _badgeConfig.showSheikh, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showSheikh: v));
+          }),
+          _buildSwitchTile('الصورة الشخصية', _badgeConfig.showAvatar, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showAvatar: v));
+          }),
+          _buildSwitchTile('رقم الهاتف', _badgeConfig.showPhone, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showPhone: v));
+          }),
+          _buildSwitchTile('العمر', _badgeConfig.showBirthDate, primary, textPrimary, isDark, (v) {
+            setState(() => _badgeConfig = _badgeConfig.copyWith(showBirthDate: v));
+          }),
+        ],
+      ],
+    );
+  }
+
+  void _openBatchSheetDialog(
+    List<Student> students,
+    List<Sheikh> sheikhs,
+    List<Halaqa> halaqat,
+  ) {
     List<BatchItemData> items = [];
 
     if (_badgeScope == 'all_sheikhs') {
       items = sheikhs.map((s) {
         return BatchItemData(
           name: s.fullName,
-          roleLabel: 'محفّظ / معلّم',
+          roleLabel: widget.mosque.isWomenSection ? 'معلمة' : 'شيخ حلقة',
           code: s.code,
           phone: s.phone,
           profileImageUrl: s.profileImageUrl,
@@ -550,14 +747,17 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
     } else {
       List<Student> targetStudents = students;
       if (_badgeScope == 'full_halaqa') {
-        targetStudents = students.where((s) => s.halaqaId == _selectedHalaqaId).toList();
+        targetStudents =
+            students.where((s) => s.halaqaId == _selectedHalaqaId).toList();
       }
       items = targetStudents.map((st) {
         final h = halaqat.where((x) => x.id == st.halaqaId).firstOrNull;
-        final sh = h?.sheikhId != null ? sheikhs.where((x) => x.id == h!.sheikhId).firstOrNull : null;
+        final sh = h?.sheikhId != null
+            ? sheikhs.where((x) => x.id == h!.sheikhId).firstOrNull
+            : null;
         return BatchItemData(
           name: st.fullName,
-          roleLabel: 'طالب بالمسجد',
+          roleLabel: widget.mosque.isWomenSection ? 'طالبة' : 'طالب',
           code: st.code,
           halaqaName: h?.name,
           sheikhName: sh?.fullName,
@@ -572,256 +772,41 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
       context: context,
       builder: (ctx) => BatchBadgeSheetDialog(
         mosqueName: widget.mosque.name,
-        title: 'مسرد الطباعة المجمعة للبطاقات',
+        title: 'الطباعة المجمعة للبطاقات',
         items: items,
         config: _badgeConfig,
       ),
     );
   }
 
-  Widget _buildBadgeControls({
-    required List<Student> students,
-    required List<Sheikh> sheikhs,
-    required List<Halaqa> halaqat,
-    required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF231822) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'نطاق إصدار البطاقة',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-
-          // Scope Dropdown
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _badgeScope,
-            decoration: _inputDecoration('الفئة المستهدفة', isDark),
-            items: const [
-              DropdownMenuItem(value: 'single_student', child: Text('طالب محدد')),
-              DropdownMenuItem(value: 'full_halaqa', child: Text('طلاب حلقة كاملة')),
-              DropdownMenuItem(value: 'all_students', child: Text('جميع طلاب المسجد (طباعة جماعية)')),
-              DropdownMenuItem(value: 'single_sheikh', child: Text('شيخ / معلّم محدد')),
-              DropdownMenuItem(value: 'all_sheikhs', child: Text('جميع شيوخ ومعلمات المسجد')),
-            ],
-            onChanged: (val) {
-              if (val != null) setState(() => _badgeScope = val);
-            },
-          ),
-          const SizedBox(height: 12),
-
-          // Sub-selectors based on scope
-          if (_badgeScope == 'single_student') ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedStudentId,
-              decoration: _inputDecoration('اختر الطالب', isDark),
-              items: students.map((s) {
-                return DropdownMenuItem(value: s.id, child: Text(s.fullName));
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedStudentId = val),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          if (_badgeScope == 'full_halaqa') ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedHalaqaId,
-              decoration: _inputDecoration('اختر الحلقة القرآنية', isDark),
-              items: halaqat.map((h) {
-                return DropdownMenuItem(value: h.id, child: Text(h.name));
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedHalaqaId = val),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          if (_badgeScope == 'single_sheikh') ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedSheikhId,
-              decoration: _inputDecoration('اختر الشيخ / المعلم', isDark),
-              items: sheikhs.map((s) {
-                return DropdownMenuItem(value: s.id, child: Text(s.fullName));
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedSheikhId = val),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          const Divider(height: 24),
-
-          // Orientation Selector
-          Text(
-            'توجيه وحجم البطاقة',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: ChoiceChip(
-                  label: const Center(child: Text('طولي (تعليق صدر)')),
-                  selected: _badgeConfig.orientation == BadgeOrientation.portrait,
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        _badgeConfig = _badgeConfig.copyWith(orientation: BadgeOrientation.portrait);
-                      });
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ChoiceChip(
-                  label: const Center(child: Text('عرضي (محفظة جيب)')),
-                  selected: _badgeConfig.orientation == BadgeOrientation.landscape,
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        _badgeConfig = _badgeConfig.copyWith(orientation: BadgeOrientation.landscape);
-                      });
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // Theme Variant
-          Text(
-            'النمط والقالب الوزاري',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _buildThemeChip(
-                label: 'ذهبي ملكي',
-                isSelected: _badgeConfig.themeVariant == BadgeThemeVariant.ministerialGold,
-                color: AppColors.gold,
-                onTap: () => setState(() {
-                  _badgeConfig = _badgeConfig.copyWith(themeVariant: BadgeThemeVariant.ministerialGold);
-                }),
-              ),
-              const SizedBox(width: 6),
-              _buildThemeChip(
-                label: 'زمردي قرآني',
-                isSelected: _badgeConfig.themeVariant == BadgeThemeVariant.quranicEmerald,
-                color: AppColors.emeraldPrimary,
-                onTap: () => setState(() {
-                  _badgeConfig = _badgeConfig.copyWith(themeVariant: BadgeThemeVariant.quranicEmerald);
-                }),
-              ),
-              const SizedBox(width: 6),
-              _buildThemeChip(
-                label: 'كحلي داكن',
-                isSelected: _badgeConfig.themeVariant == BadgeThemeVariant.executiveDark,
-                color: const Color(0xFF231822),
-                onTap: () => setState(() {
-                  _badgeConfig = _badgeConfig.copyWith(themeVariant: BadgeThemeVariant.executiveDark);
-                }),
-              ),
-            ],
-          ),
-
-          const Divider(height: 24),
-
-          // Custom Titles for Badge
-          Text(
-            'نصوص وعناوين البطاقة',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _badgeSubHeaderController,
-            decoration: _inputDecoration('الترويسة الوزارية / المؤسسية (أعلى البطاقة)', isDark),
-            onChanged: (val) => setState(() => _badgeConfig = _badgeConfig.copyWith(customSubHeader: val)),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _badgeFooterNoteController,
-            decoration: _inputDecoration('نص الحاشية السفلية للاعتماد (أسفل البطاقة)', isDark),
-            onChanged: (val) => setState(() => _badgeConfig = _badgeConfig.copyWith(footerNote: val)),
-          ),
-
-          const Divider(height: 24),
-
-          // Toggles
-          Text(
-            'تخصيص الحقول والعناصر الظاهرة',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-
-          _buildSwitchTile('إظهار الترويسة الوزارية الرسمية', _badgeConfig.showMinistryHeader, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showMinistryHeader: v));
-          }),
-          _buildSwitchTile('إظهار الحاشية السفلية للاعتماد', _badgeConfig.showFooterNote, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showFooterNote: v));
-          }),
-          _buildSwitchTile('رمز الاستجابة السريع (QR Code)', _badgeConfig.showQr, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showQr: v));
-          }),
-          _buildSwitchTile('الكود المعرف المعتمد (STD / SHK)', _badgeConfig.showCode, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showCode: v));
-          }),
-          _buildSwitchTile('اسم الحلقة القرآنية', _badgeConfig.showHalaqa, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showHalaqa: v));
-          }),
-          _buildSwitchTile('اسم الشيخ المشرف', _badgeConfig.showSheikh, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showSheikh: v));
-          }),
-          _buildSwitchTile('الصورة الشخصية للباج', _badgeConfig.showAvatar, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showAvatar: v));
-          }),
-          _buildSwitchTile('رقم هاتف التواصل', _badgeConfig.showPhone, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showPhone: v));
-          }),
-          _buildSwitchTile('تاريخ الميلاد / العمر', _badgeConfig.showBirthDate, (v) {
-            setState(() => _badgeConfig = _badgeConfig.copyWith(showBirthDate: v));
-          }),
-        ],
-      ),
-    );
-  }
-
   // =========================================================================
-  // SUB-STUDIO 2: POSTER STUDIO
+  // 2. لوحات الشرف
   // =========================================================================
 
-  Widget _buildPosterStudioContent({
+  Widget _buildPosterStudio({
+    required BuildContext context,
     required List<Student> students,
     required List<Halaqa> halaqat,
     required List<Competition> competitions,
     required bool isDark,
-    required Color primaryColor,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
   }) {
-    // 1. Filter students according to poster settings
-    List<Student> filteredStudents = List.from(students);
+    List<Student> filteredStudents = List<Student>.from(students);
 
     if (_posterFilterScope == 'specific_halaqa' && _posterHalaqaId != null) {
-      filteredStudents = filteredStudents.where((s) => s.halaqaId == _posterHalaqaId).toList();
+      filteredStudents =
+          filteredStudents.where((s) => s.halaqaId == _posterHalaqaId).toList();
     }
 
-    // النقاط نفسها التي تعرضها لوحة الترتيب: ما اكتسبه الطالب (لا رصيده بعد صرف
-    // الجوائز)، وفي ملصق مسابقة ما اكتسبه في فترتها
-    final posterCompetition = _posterFilterScope == 'specific_competition' && _posterCompetitionId != null
-        ? competitions.where((c) => c.id == _posterCompetitionId).firstOrNull
-        : null;
+    final posterCompetition =
+        _posterFilterScope == 'specific_competition' &&
+                _posterCompetitionId != null
+            ? competitions
+                .where((c) => c.id == _posterCompetitionId)
+                .firstOrNull
+            : null;
     final scores = <String, int>{
       for (final row in context.read<DataService>().getRankings(
             mosqueId: widget.mosque.id,
@@ -833,13 +818,12 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
     int scoreOf(Student s) => scores[s.id] ?? 0;
     filteredStudents.sort((a, b) => scoreOf(b).compareTo(scoreOf(a)));
 
-    // If single spotlight chosen, select that student specifically
     if (_posterConfig.layoutType == PosterLayoutType.singleSpotlight) {
-      filteredStudents = filteredStudents.where((s) => s.id == _spotlightStudentId).toList();
+      filteredStudents =
+          filteredStudents.where((s) => s.id == _spotlightStudentId).toList();
     }
 
-    // Map to RankedStudentEntry
-    List<RankedStudentEntry> rankedEntries = [];
+    final rankedEntries = <RankedStudentEntry>[];
     for (int i = 0; i < filteredStudents.length; i++) {
       final st = filteredStudents[i];
       final h = halaqat.where((x) => x.id == st.halaqaId).firstOrNull;
@@ -853,139 +837,138 @@ class _AdminDesignStudioTabState extends State<AdminDesignStudioTab> {
       );
     }
 
-    String? competitionTitle;
-    if (_posterFilterScope == 'specific_competition' && _posterCompetitionId != null) {
-      final comp = competitions.where((c) => c.id == _posterCompetitionId).firstOrNull;
-      competitionTitle = comp?.title;
-    }
+    final competitionTitle = posterCompetition?.title;
+
+    final previewColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'المعاينة',
+              style: AppTypography.font(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: textPrimary,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              _posterConfig.aspectRatio == PosterAspectRatio.square1x1
+                  ? '1:1 مربع'
+                  : '9:16 طولي',
+              style: AppTypography.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: primary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          key: const ValueKey('posterPreviewStage'),
+          height: _posterConfig.aspectRatio == PosterAspectRatio.story9x16
+              ? 400
+              : 320,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: RepaintBoundary(
+                key: _posterBoundaryKey,
+                child: HonorPosterRenderView(
+                  mosqueName: widget.mosque.name,
+                  students: rankedEntries,
+                  config: _posterConfig,
+                  competitionTitle: competitionTitle,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.share_rounded, size: 17),
+                label: Text(
+                  'مشاركة البوستر',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () {
+                  DesignExportService.shareDesign(
+                    context: context,
+                    boundaryKey: _posterBoundaryKey,
+                    fileNamePrefix:
+                        'honor_poster_${DateTime.now().millisecondsSinceEpoch}',
+                    shareMessage:
+                        '${_posterConfig.title}\n${widget.mosque.name}',
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            AdminHeaderIconPill(
+              tooltip: 'حفظ كصورة',
+              icon: Icons.download_rounded,
+              onTap: () {
+                DesignExportService.saveToDevice(
+                  context: context,
+                  boundaryKey: _posterBoundaryKey,
+                  fileNamePrefix: 'honor_poster',
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final controlsColumn = _buildPosterControls(
+      context: context,
+      students: students,
+      halaqat: halaqat,
+      competitions: competitions,
+      isDark: isDark,
+      primary: primary,
+      textPrimary: textPrimary,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth > 850;
-
-        return Flex(
-          direction: isWide ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        if (constraints.maxWidth > 850) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: controlsColumn),
+              const SizedBox(width: 24),
+              Expanded(flex: 6, child: previewColumn),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Controls Column
-            Expanded(
-              flex: isWide ? 5 : 0,
-              child: _buildPosterControls(
-                students: students,
-                halaqat: halaqat,
-                competitions: competitions,
-                isDark: isDark,
-              ),
+            previewColumn,
+            const SizedBox(height: 18),
+            Divider(
+              height: 1,
+              color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
             ),
-            if (isWide) const SizedBox(width: 20) else const SizedBox(height: 24),
-
-            // Live Preview Column
-            Expanded(
-              flex: isWide ? 6 : 0,
-              child: Column(
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF191218) : Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'معاينة البوستر المخصص للنشر',
-                              style: AppTypography.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white70 : Colors.black87,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.gold.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _posterConfig.aspectRatio == PosterAspectRatio.square1x1
-                                    ? '1:1 مربع (منشور فيسبوك)'
-                                    : '9:16 طولي (ستوري/واتساب)',
-                                style: AppTypography.font(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.goldDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Center(
-                          child: RepaintBoundary(
-                            key: _posterBoundaryKey,
-                            child: HonorPosterRenderView(
-                              mosqueName: widget.mosque.name,
-                              students: rankedEntries,
-                              config: _posterConfig,
-                              competitionTitle: competitionTitle,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Actions
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          icon: const Icon(Icons.share_rounded, size: 18),
-                          label: const Text('نشر ومشاركة البوستر (WhatsApp / فيسبوك)'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.goldDark,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          onPressed: () {
-                            DesignExportService.shareDesign(
-                              context: context,
-                              boundaryKey: _posterBoundaryKey,
-                              fileNamePrefix: 'honor_poster_${DateTime.now().millisecondsSinceEpoch}',
-                              shareMessage: '''
-🌟 ${_posterConfig.title} 🌟
-${widget.mosque.name} - وزارة التربية والتعليم
-
-«مبارك لطلابنا المتفوقين في حلقات القرآن الكريم هذا الإنجاز المبارك» 🌿
-''',
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-
-                      IconButton.filledTonal(
-                        icon: const Icon(Icons.download_rounded),
-                        tooltip: 'حفظ البوستر كصورة عالية الدقة',
-                        style: IconButton.styleFrom(
-                          padding: const EdgeInsets.all(14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: () {
-                          DesignExportService.saveToDevice(
-                            context: context,
-                            boundaryKey: _posterBoundaryKey,
-                            fileNamePrefix: 'honor_poster',
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            const SizedBox(height: 16),
+            controlsColumn,
           ],
         );
       },
@@ -993,296 +976,420 @@ ${widget.mosque.name} - وزارة التربية والتعليم
   }
 
   Widget _buildPosterControls({
+    required BuildContext context,
     required List<Student> students,
     required List<Halaqa> halaqat,
     required List<Competition> competitions,
     required bool isDark,
+    required Color primary,
+    required Color textPrimary,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF231822) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Filter Scope
-          Text(
-            'نطاق وفلاتر التكريم',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
+    final divider = Divider(
+      height: 24,
+      color: primary.withValues(alpha: isDark ? 0.18 : 0.12),
+    );
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel('نطاق التكريم', textPrimary),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _posterFilterScope,
+          dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+          decoration: adminInputDecoration(context, label: 'المصدر'),
+          items: [
+            DropdownMenuItem(
+              value: 'all_mosque',
+              child: Text('جميع طلاب المسجد', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'specific_halaqa',
+              child: Text('حلقة محددة', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+            DropdownMenuItem(
+              value: 'specific_competition',
+              child: Text('مسابقة محددة', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
+          ],
+          onChanged: (val) {
+            if (val != null) setState(() => _posterFilterScope = val);
+          },
+        ),
+        if (_posterFilterScope == 'specific_halaqa' && halaqat.isNotEmpty) ...[
+          const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _posterFilterScope,
-            decoration: _inputDecoration('المصدر / النطاق', isDark),
-            items: const [
-              DropdownMenuItem(value: 'all_mosque', child: Text('جميع طلاب المسجد')),
-              DropdownMenuItem(value: 'specific_halaqa', child: Text('حلقة قرآنية محددة')),
-              DropdownMenuItem(value: 'specific_competition', child: Text('مسابقة معتمدة محددة')),
-            ],
-            onChanged: (val) {
-              if (val != null) setState(() => _posterFilterScope = val);
-            },
+            initialValue: _posterHalaqaId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'الحلقة'),
+            items: halaqat
+                .map(
+                  (h) => DropdownMenuItem(
+                    value: h.id,
+                    child: Text(
+                      h.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _posterHalaqaId = val),
           ),
-          const SizedBox(height: 12),
-
-          if (_posterFilterScope == 'specific_halaqa') ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _posterHalaqaId,
-              decoration: _inputDecoration('اختر الحلقة', isDark),
-              items: halaqat.map((h) {
-                return DropdownMenuItem(value: h.id, child: Text(h.name));
-              }).toList(),
-              onChanged: (val) => setState(() => _posterHalaqaId = val),
+        ],
+        if (_posterFilterScope == 'specific_competition' &&
+            competitions.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _posterCompetitionId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'المسابقة'),
+            items: competitions
+                .map(
+                  (c) => DropdownMenuItem(
+                    value: c.id,
+                    child: Text(
+                      c.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _posterCompetitionId = val),
+          ),
+        ],
+        const SizedBox(height: 10),
+        DropdownButtonFormField<PosterLayoutType>(
+          isExpanded: true,
+          initialValue: _posterConfig.layoutType,
+          dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+          decoration: adminInputDecoration(context, label: 'نمط اللوحة'),
+          items: [
+            DropdownMenuItem(
+              value: PosterLayoutType.podiumTop3,
+              child: Text('أفضل 3 طلاب', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
             ),
-            const SizedBox(height: 12),
-          ],
-
-          if (_posterFilterScope == 'specific_competition') ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _posterCompetitionId,
-              decoration: _inputDecoration('اختر المسابقة', isDark),
-              items: competitions.map((c) {
-                return DropdownMenuItem(value: c.id, child: Text(c.title));
-              }).toList(),
-              onChanged: (val) => setState(() => _posterCompetitionId = val),
+            DropdownMenuItem(
+              value: PosterLayoutType.honorListTop5,
+              child: Text('الـ 5 الأوائل', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
             ),
-            const SizedBox(height: 12),
-          ],
-
-          const Divider(height: 24),
-
-          // Layout Style & Student Cap
-          Text(
-            'شكل التصميم والحد الأقصى للطلاب',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-
-          DropdownButtonFormField<PosterLayoutType>(
-            initialValue: _posterConfig.layoutType,
-            decoration: _inputDecoration('نمط العرض وسقف العدد', isDark),
-            items: const [
-              DropdownMenuItem(
-                value: PosterLayoutType.podiumTop3,
-                child: Text('منصة التتويج الملكية (أفضل 3 طلاب)'),
-              ),
-              DropdownMenuItem(
-                value: PosterLayoutType.honorListTop5,
-                child: Text('لوحة الشرف الذهبية (الـ 5 الأوائل)'),
-              ),
-              DropdownMenuItem(
-                value: PosterLayoutType.honorListTop10,
-                child: Text('لوحة الشرف الوزارية (الـ 10 الأوائل)'),
-              ),
-              DropdownMenuItem(
-                value: PosterLayoutType.singleSpotlight,
-                child: Text('وسام تكريم فردي (طالب الأسبوع / متميز)'),
-              ),
-            ],
-            onChanged: (val) {
-              if (val != null) {
-                setState(() => _posterConfig = _posterConfig.copyWith(layoutType: val));
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-
-          if (_posterConfig.layoutType == PosterLayoutType.singleSpotlight) ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _spotlightStudentId,
-              decoration: _inputDecoration('اختر الطالب للتكريم الفردي', isDark),
-              items: students.map((s) {
-                return DropdownMenuItem(value: s.id, child: Text(s.fullName));
-              }).toList(),
-              onChanged: (val) => setState(() => _spotlightStudentId = val),
+            DropdownMenuItem(
+              value: PosterLayoutType.honorListTop10,
+              child: Text('الـ 10 الأوائل', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
             ),
-            const SizedBox(height: 12),
+            DropdownMenuItem(
+              value: PosterLayoutType.singleSpotlight,
+              child: Text('تكريم طالب واحد', style: AppTypography.font(fontSize: 13.5, color: textPrimary)),
+            ),
           ],
-
-          // Aspect Ratio
-          Text(
-            'مقاس النشر الاجتماعي',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
+          onChanged: (val) {
+            if (val != null) {
+              setState(
+                () => _posterConfig = _posterConfig.copyWith(layoutType: val),
+              );
+            }
+          },
+        ),
+        if (_posterConfig.layoutType == PosterLayoutType.singleSpotlight &&
+            students.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _spotlightStudentId,
+            dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+            decoration: adminInputDecoration(context, label: 'الطالب المكرّم'),
+            items: students
+                .map(
+                  (s) => DropdownMenuItem(
+                    value: s.id,
+                    child: Text(
+                      s.fullName,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) => setState(() => _spotlightStudentId = val),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: ChoiceChip(
-                  label: const Center(child: Text('1:1 منشور مربع')),
-                  selected: _posterConfig.aspectRatio == PosterAspectRatio.square1x1,
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        _posterConfig = _posterConfig.copyWith(aspectRatio: PosterAspectRatio.square1x1);
-                      });
-                    }
-                  },
+        ],
+
+        divider,
+
+        _sectionLabel('المقاس واللون', textPrimary),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _choicePill(
+              label: '1:1 مربع',
+              selected: _posterConfig.aspectRatio == PosterAspectRatio.square1x1,
+              primary: primary,
+              isDark: isDark,
+              textPrimary: textPrimary,
+              onTap: () => setState(
+                () => _posterConfig = _posterConfig.copyWith(
+                  aspectRatio: PosterAspectRatio.square1x1,
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ChoiceChip(
-                  label: const Center(child: Text('9:16 ستوري / واتساب')),
-                  selected: _posterConfig.aspectRatio == PosterAspectRatio.story9x16,
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        _posterConfig = _posterConfig.copyWith(aspectRatio: PosterAspectRatio.story9x16);
-                      });
-                    }
-                  },
+            ),
+            _choicePill(
+              label: '9:16 طولي',
+              selected: _posterConfig.aspectRatio == PosterAspectRatio.story9x16,
+              primary: primary,
+              isDark: isDark,
+              textPrimary: textPrimary,
+              onTap: () => setState(
+                () => _posterConfig = _posterConfig.copyWith(
+                  aspectRatio: PosterAspectRatio.story9x16,
                 ),
               ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // Theme Variant
-          Text(
-            'القالب والنمط اللوني',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _buildThemeChip(
-                label: 'ذهبي ملكي',
-                isSelected: _posterConfig.themeVariant == PosterThemeVariant.ministerialGold,
-                color: AppColors.gold,
-                onTap: () => setState(() {
-                  _posterConfig = _posterConfig.copyWith(themeVariant: PosterThemeVariant.ministerialGold);
-                }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            _buildThemeChip(
+              label: 'ذهبي',
+              isSelected:
+                  _posterConfig.themeVariant == PosterThemeVariant.ministerialGold,
+              color: AppColors.goldDark,
+              isDark: isDark,
+              onTap: () => setState(
+                () => _posterConfig = _posterConfig.copyWith(
+                  themeVariant: PosterThemeVariant.ministerialGold,
+                ),
               ),
-              const SizedBox(width: 6),
-              _buildThemeChip(
-                label: 'زمردي قرآني',
-                isSelected: _posterConfig.themeVariant == PosterThemeVariant.quranicEmerald,
-                color: AppColors.emeraldPrimary,
-                onTap: () => setState(() {
-                  _posterConfig = _posterConfig.copyWith(themeVariant: PosterThemeVariant.quranicEmerald);
-                }),
+            ),
+            const SizedBox(width: 8),
+            _buildThemeChip(
+              label: 'زمردي',
+              isSelected:
+                  _posterConfig.themeVariant == PosterThemeVariant.quranicEmerald,
+              color: AppColors.emeraldPrimary,
+              isDark: isDark,
+              onTap: () => setState(
+                () => _posterConfig = _posterConfig.copyWith(
+                  themeVariant: PosterThemeVariant.quranicEmerald,
+                ),
               ),
-              const SizedBox(width: 6),
-              _buildThemeChip(
-                label: 'أوبسيديان داكن',
-                isSelected: _posterConfig.themeVariant == PosterThemeVariant.executiveDark,
-                color: const Color(0xFF231822),
-                onTap: () => setState(() {
-                  _posterConfig = _posterConfig.copyWith(themeVariant: PosterThemeVariant.executiveDark);
-                }),
+            ),
+            const SizedBox(width: 8),
+            _buildThemeChip(
+              label: 'داكن',
+              isSelected:
+                  _posterConfig.themeVariant == PosterThemeVariant.executiveDark,
+              color: isDark ? Colors.white70 : const Color(0xFF2B2430),
+              isDark: isDark,
+              onTap: () => setState(
+                () => _posterConfig = _posterConfig.copyWith(
+                  themeVariant: PosterThemeVariant.executiveDark,
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
 
-          const Divider(height: 24),
+        divider,
 
-          // Custom Titles
-          Text(
-            'نصوص وعناوين البوستر',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
+        _buildCollapsibleHeader(
+          title: 'النصوص والعناوين',
+          expanded: _posterTextsExpanded,
+          primary: primary,
+          textPrimary: textPrimary,
+          onTap: () =>
+              setState(() => _posterTextsExpanded = !_posterTextsExpanded),
+        ),
+        if (_posterTextsExpanded) ...[
+          const SizedBox(height: 10),
           TextField(
             controller: _posterMinistryHeaderController,
-            decoration: _inputDecoration('الترويسة الوزارية / المؤسسية (أعلى البوستر)', isDark),
-            onChanged: (val) => setState(() => _posterConfig = _posterConfig.copyWith(ministryHeader: val)),
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'الترويسة العلوية'),
+            onChanged: (val) => setState(
+              () => _posterConfig = _posterConfig.copyWith(ministryHeader: val),
+            ),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _titleController,
-            decoration: _inputDecoration('عنوان لوحة الشرف الرئيسي', isDark),
-            onChanged: (val) => setState(() => _posterConfig = _posterConfig.copyWith(title: val)),
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'العنوان الرئيسي'),
+            onChanged: (val) => setState(
+              () => _posterConfig = _posterConfig.copyWith(title: val),
+            ),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _subtitleController,
-            decoration: _inputDecoration('الوصف أو العبارة التكريمية', isDark),
-            onChanged: (val) => setState(() => _posterConfig = _posterConfig.copyWith(subtitle: val)),
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'عبارة التكريم'),
+            onChanged: (val) => setState(
+              () => _posterConfig = _posterConfig.copyWith(subtitle: val),
+            ),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _posterStampTextController,
-            decoration: _inputDecoration('نص ختم الاعتماد الرسمي (أسفل البوستر)', isDark),
-            onChanged: (val) => setState(() => _posterConfig = _posterConfig.copyWith(stampText: val)),
+            style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+            decoration: adminInputDecoration(context, label: 'نص الختم السفلي'),
+            onChanged: (val) => setState(
+              () => _posterConfig = _posterConfig.copyWith(stampText: val),
+            ),
           ),
+        ],
 
-          const Divider(height: 24),
+        divider,
 
-          // Toggles
-          Text(
-            'خيارات إضافية',
-            style: AppTypography.font(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          _buildSwitchTile('إظهار الترويسة الوزارية الرسمية', _posterConfig.showMinistryHeader, (v) {
+        _buildCollapsibleHeader(
+          title: 'العناصر الظاهرة',
+          expanded: _posterFieldsExpanded,
+          primary: primary,
+          textPrimary: textPrimary,
+          onTap: () =>
+              setState(() => _posterFieldsExpanded = !_posterFieldsExpanded),
+        ),
+        if (_posterFieldsExpanded) ...[
+          const SizedBox(height: 4),
+          _buildSwitchTile('الترويسة العلوية', _posterConfig.showMinistryHeader, primary, textPrimary, isDark, (v) {
             setState(() => _posterConfig = _posterConfig.copyWith(showMinistryHeader: v));
           }),
-          _buildSwitchTile('إظهار ختم الاعتماد الرسمي', _posterConfig.showMosqueStamp, (v) {
+          _buildSwitchTile('ختم المسجد', _posterConfig.showMosqueStamp, primary, textPrimary, isDark, (v) {
             setState(() => _posterConfig = _posterConfig.copyWith(showMosqueStamp: v));
           }),
-          _buildSwitchTile('إظهار مجموع النقاط والأوسمة', _posterConfig.showPoints, (v) {
+          _buildSwitchTile('النقاط والأوسمة', _posterConfig.showPoints, primary, textPrimary, isDark, (v) {
             setState(() => _posterConfig = _posterConfig.copyWith(showPoints: v));
           }),
-          _buildSwitchTile('إظهار صورة الطالب الشخصية', _posterConfig.showStudentAvatar, (v) {
+          _buildSwitchTile('صورة الطالب', _posterConfig.showStudentAvatar, primary, textPrimary, isDark, (v) {
             setState(() => _posterConfig = _posterConfig.copyWith(showStudentAvatar: v));
           }),
-          _buildSwitchTile('إظهار اسم الحلقة القرآنية', _posterConfig.showHalaqaName, (v) {
+          _buildSwitchTile('اسم الحلقة', _posterConfig.showHalaqaName, primary, textPrimary, isDark, (v) {
             setState(() => _posterConfig = _posterConfig.copyWith(showHalaqaName: v));
           }),
         ],
-      ),
+      ],
     );
   }
 
   // =========================================================================
-  // Common UI Helpers
+  // عناصر مساعدة بسيطة بلا بطاقات ثقيلة
   // =========================================================================
+
+  Widget _sectionLabel(String text, Color textPrimary) => Text(
+        text,
+        style: AppTypography.font(
+          fontSize: 13.8,
+          fontWeight: FontWeight.w800,
+          color: textPrimary,
+        ),
+      );
+
+  Widget _buildCollapsibleHeader({
+    required String title,
+    required bool expanded,
+    required Color primary,
+    required Color textPrimary,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: _sectionLabel(title, textPrimary)),
+            Icon(
+              expanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              color: primary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _choicePill({
+    required String label,
+    required bool selected,
+    required Color primary,
+    required bool isDark,
+    required Color textPrimary,
+    required VoidCallback onTap,
+  }) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: primary,
+      checkmarkColor: Colors.white,
+      backgroundColor:
+          isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+      side: BorderSide(
+        color: selected
+            ? primary
+            : primary.withValues(alpha: isDark ? 0.30 : 0.22),
+      ),
+      labelStyle: AppTypography.font(
+        fontSize: 12.5,
+        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+        color: selected ? Colors.white : textPrimary,
+      ),
+      onSelected: (_) => onTap(),
+    );
+  }
 
   Widget _buildThemeChip({
     required String label,
     required bool isSelected,
     required Color color,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: isSelected ? 0.25 : 0.08),
-            borderRadius: BorderRadius.circular(10),
+            color: color.withValues(alpha: isSelected ? 0.20 : 0.07),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected ? color : Colors.transparent,
-              width: 1.8,
+              color: isSelected
+                  ? color
+                  : color.withValues(alpha: isDark ? 0.24 : 0.16),
+              width: isSelected ? 1.5 : 0.9,
             ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 10,
-                height: 10,
+                width: 9,
+                height: 9,
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppTypography.font(
-                  fontSize: 11,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isSelected ? color : null,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                    color: isSelected
+                        ? color
+                        : (isDark ? Colors.white70 : AppColors.lightTextPrimary),
+                  ),
                 ),
               ),
             ],
@@ -1292,27 +1399,100 @@ ${widget.mosque.name} - وزارة التربية والتعليم
     );
   }
 
-  Widget _buildSwitchTile(String title, bool value, ValueChanged<bool> onChanged) {
-    return SwitchListTile.adaptive(
+  Widget _buildSwitchTile(
+    String title,
+    bool value,
+    Color primary,
+    Color textPrimary,
+    bool isDark,
+    ValueChanged<bool> onChanged,
+  ) {
+    return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
-      title: Text(title, style: AppTypography.font(fontSize: 12.5)),
+      title: Text(
+        title,
+        style: AppTypography.font(
+          fontSize: 13.2,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+        ),
+      ),
       value: value,
-      activeTrackColor: AppColors.goldDark,
+      activeThumbColor: Colors.white,
+      activeTrackColor: primary,
+      inactiveThumbColor: isDark ? Colors.white70 : Colors.grey.shade600,
+      inactiveTrackColor: isDark
+          ? Colors.white.withValues(alpha: 0.16)
+          : Colors.black.withValues(alpha: 0.10),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       onChanged: onChanged,
     );
   }
+}
 
-  InputDecoration _inputDecoration(String label, bool isDark) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: AppTypography.font(fontSize: 12),
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300),
+class _StudioModePill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StudioModePill({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+            decoration: BoxDecoration(
+              color: selected ? primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected
+                      ? Colors.white
+                      : textPrimary.withValues(alpha: 0.72),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.font(
+                      fontSize: 12.8,
+                      fontWeight: FontWeight.w800,
+                      color: selected
+                          ? Colors.white
+                          : textPrimary.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

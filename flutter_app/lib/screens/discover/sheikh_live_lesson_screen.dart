@@ -16,6 +16,7 @@ import '../../../services/lesson_recording_journal.dart';
 import '../../../services/lesson_schedule.dart';
 import '../../../services/telegram_media_resolver.dart';
 import '../../../services/windows_audio_compressor.dart';
+import '../admin/widgets/admin_glass_sheets.dart';
 
 /// ما يختاره الشيخ حين يحاول مغادرة شاشة درس يُسجَّل.
 enum _LeaveChoice { stay, save, discard }
@@ -332,24 +333,15 @@ class _SheikhLiveLessonScreenState extends State<SheikhLiveLessonScreen>
   Future<void> _finishLesson({bool auto = false, bool confirmed = false}) async {
     if (_finishing) return;
     if (!auto && !confirmed) {
-      final confirm = await showDialog<bool>(
+      final confirm = await showMihrabConfirmSheet(
         context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('إنهاء الدرس وحفظه بالمكتبة'),
-          content: const Text('هل انتهى مجلس العلم بالفعل؟ سيتم حفظ التسجيل ورفعه إلى مكتبة الدروس مع إبقائه في قائمة الدروس.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('متابعة الدرس')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('نعم، إنهاء الدرس والحفظ بالمكتبة'),
-            ),
-          ],
-        ),
+        title: 'إنهاء الدرس وحفظه بالمكتبة',
+        message:
+            'هل انتهى مجلس العلم بالفعل؟ سيتم حفظ التسجيل ورفعه إلى مكتبة الدروس مع إبقائه في قائمة الدروس.',
+        confirmLabel: 'نعم، إنهاء وحفظ بالمكتبة',
+        cancelLabel: 'متابعة الدرس',
+        isDanger: false,
+        icon: Icons.check_circle_outline_rounded,
       );
       if (confirm != true) return;
     }
@@ -440,45 +432,73 @@ class _SheikhLiveLessonScreenState extends State<SheikhLiveLessonScreen>
   /// يُعرض عند بلوغ الجزء ساعة: ماذا حدث، وماذا يفعل الآن.
   Future<bool> _showPartSavedDialog() async {
     HapticFeedback.heavyImpact();
-    final result = await showDialog<bool>(
+    final result = await showMihrabGlassSheet<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          icon: Icon(Icons.check_circle_rounded, color: AppColors.emeraldPrimary, size: 44),
-          title: Text('اكتملت ساعة التسجيل وحُفظت', textAlign: TextAlign.center),
-          content: Text(
-            'التسجيل الواحد ساعة على الأكثر، فتوقف التسجيل الآن.\n\n'
-            '✅ ${_part == 1 ? 'الساعة الأولى من الدرس' : 'الجزء $_part من الدرس'} محفوظة، '
-            'وستُرفع إلى مكتبة الدروس وحدها فور توفر الإنترنت.\n\n'
-            'هل ما زال الدرس مستمراً؟ تابع التسجيل في جزء جديد يُحفظ في المكتبة بعد هذا الجزء.',
-            textAlign: TextAlign.center,
-          ),
-          actionsAlignment: MainAxisAlignment.center,
-          actionsOverflowDirection: VerticalDirection.down,
-          actions: [
-            ElevatedButton.icon(
-              key: const ValueKey('continueNextPart'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.emeraldPrimary,
-                foregroundColor: Colors.white,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      isDismissible: false,
+      enableDrag: false,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+        return PopScope(
+          canPop: false,
+          child: MihrabGlassSheetContainer(
+            title: 'اكتملت ساعة التسجيل وحُفظت',
+            icon: Icons.check_circle_rounded,
+            accentColor: AppColors.emeraldPrimary,
+            showCloseButton: false,
+            body: Text(
+              'التسجيل الواحد ساعة على الأكثر، فتوقف التسجيل الآن.\n\n'
+              '${_part == 1 ? 'الساعة الأولى من الدرس' : 'الجزء $_part من الدرس'} محفوظة، '
+              'وستُرفع إلى مكتبة الدروس وحدها فور توفر الإنترنت.\n\n'
+              'هل ما زال الدرس مستمراً؟ تابع التسجيل في جزء جديد يُحفظ في المكتبة بعد هذا الجزء.',
+              textAlign: TextAlign.center,
+              style: AppTypography.font(
+                fontSize: 13.5,
+                height: 1.6,
+                color: textSecondary,
               ),
-              onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.mic_rounded),
-              label: Text('نعم، تابع التسجيل (الجزء ${_part + 1})'),
             ),
-            TextButton(
-              key: const ValueKey('lessonEndedAtLimit'),
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('لا، انتهى الدرس'),
-            ),
-          ],
-        ),
-      ),
+            actions: [
+              TextButton(
+                key: const ValueKey('lessonEndedAtLimit'),
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  'لا، انتهى الدرس',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
+              ),
+              ElevatedButton.icon(
+                key: const ValueKey('continueNextPart'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.mic_rounded, size: 17),
+                label: Text(
+                  'نعم، تابع التسجيل (الجزء ${_part + 1})',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
     return result ?? false;
   }
@@ -501,16 +521,46 @@ class _SheikhLiveLessonScreenState extends State<SheikhLiveLessonScreen>
     // الملف باقٍ في مكانه والمسار معروض للشيخ: لا يُعاد إنقاذه عند الفتح التالي
     await LessonRecordingJournal.clear();
     if (!mounted) return;
-    await showDialog<void>(
+    await showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('لم يُرفع التسجيل'),
-        content: SelectableText(message),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
-        ],
-      ),
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+        return MihrabGlassSheetContainer(
+          title: 'لم يُرفع التسجيل',
+          icon: Icons.error_outline_rounded,
+          accentColor: AppColors.terracottaPrimary,
+          body: SelectableText(
+            message,
+            style: AppTypography.font(
+              fontSize: 13.5,
+              height: 1.55,
+              color: textSecondary,
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                'حسناً',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
     _dataService.finalizeLiveSession(
       widget.event.id,
@@ -578,54 +628,81 @@ class _SheikhLiveLessonScreenState extends State<SheikhLiveLessonScreen>
     // الحفظ جارٍ (ضغط أو دخول الطابور): يكمل وحده بعد إغلاق الشاشة
     if (!_isRecording) return _isUploading ? _LeaveChoice.save : _LeaveChoice.stay;
 
-    final choice = await showDialog<_LeaveChoice>(
+    final choice = await showMihrabGlassSheet<_LeaveChoice>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('التسجيل قيد العمل'),
-        content: const Text(
-          'أنت في منتصف تسجيل مجلس العلم. إن انتهى الدرس احفظه ليُرفع إلى مكتبة الدروس.',
-        ),
-        actionsOverflowDirection: VerticalDirection.down,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _LeaveChoice.discard),
-            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-            child: const Text('حذف التسجيل'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _LeaveChoice.stay),
-            child: const Text('البقاء في الدرس'),
-          ),
-          ElevatedButton(
-            key: const ValueKey('leaveAndSave'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.emeraldPrimary,
-              foregroundColor: Colors.white,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+        return MihrabGlassSheetContainer(
+          title: 'التسجيل قيد العمل',
+          icon: Icons.mic_rounded,
+          body: Text(
+            'أنت في منتصف تسجيل مجلس العلم. إن انتهى الدرس احفظه ليُرفع إلى مكتبة الدروس.',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              height: 1.55,
+              color: textSecondary,
             ),
-            onPressed: () => Navigator.pop(ctx, _LeaveChoice.save),
-            child: const Text('إنهاء الدرس وحفظه'),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, _LeaveChoice.discard),
+              child: Text(
+                'حذف التسجيل',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.redAccent,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, _LeaveChoice.stay),
+              child: Text(
+                'البقاء في الدرس',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
+            ),
+            ElevatedButton(
+              key: const ValueKey('leaveAndSave'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              ),
+              onPressed: () => Navigator.pop(ctx, _LeaveChoice.save),
+              child: Text(
+                'إنهاء الدرس وحفظه',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
     if (choice != _LeaveChoice.discard || !mounted) return choice ?? _LeaveChoice.stay;
 
-    final sure = await showDialog<bool>(
+    final sure = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('حذف تسجيل الدرس؟'),
-        content: Text('سيُحذف ما سُجّل (${_formatTime(_secondsElapsed)}) نهائياً ولن يُرفع إلى المكتبة.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تراجع')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('نعم، احذفه'),
-          ),
-        ],
-      ),
+      title: 'حذف تسجيل الدرس؟',
+      message:
+          'سيُحذف ما سُجّل (${_formatTime(_secondsElapsed)}) نهائياً ولن يُرفع إلى المكتبة.',
+      confirmLabel: 'نعم، احذفه',
+      cancelLabel: 'تراجع',
     );
     return sure == true ? _LeaveChoice.discard : _LeaveChoice.stay;
   }

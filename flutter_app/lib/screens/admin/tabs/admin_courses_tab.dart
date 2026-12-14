@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
 import '../dialogs/admin_course_form_dialog.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../widgets/admin_glass_sheets.dart';
 
 class AdminCoursesTab extends StatelessWidget {
   final Mosque mosque;
@@ -12,6 +14,8 @@ class AdminCoursesTab extends StatelessWidget {
   final List<Halaqa> halaqat;
   final List<Student> allStudents;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const AdminCoursesTab({
     super.key,
@@ -20,36 +24,24 @@ class AdminCoursesTab extends StatelessWidget {
     required this.halaqat,
     required this.allStudents,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
-  void _confirmDeleteCourse(BuildContext context, DataService data, IntensiveCourse course) {
-    showDialog(
+  Future<void> _confirmDeleteCourse(
+    BuildContext context,
+    DataService data,
+    IntensiveCourse course,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('تأكيد حذف الدورة', style: AppTypography.dialogTitle(context)),
-        content: Text(
-          'هل أنت متأكد من حذف دورة "${course.name}"؟',
-          style: AppTypography.verveSubtitle(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              data.deleteIntensiveCourse(course.id);
-              Navigator.pop(ctx);
-            },
-            child: Text('حذف', style: AppTypography.buttonText()),
-          ),
-        ],
-      ),
+      title: 'حذف الدورة',
+      message: 'هل أنت متأكد من حذف دورة "${course.name}"؟',
+      confirmLabel: 'حذف',
     );
+    if (confirmed == true) {
+      data.deleteIntensiveCourse(course.id);
+    }
   }
 
   static String _getDayName(int day) {
@@ -77,212 +69,299 @@ class AdminCoursesTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
     final courses = data.getIntensiveCourses(mosqueId: mosque.id);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final effectiveDark = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = effectiveDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = effectiveDark
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header Row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+        AdminSectionHeader(
+          title: 'الدورات',
+          count: courses.length,
+          onBack: onBack,
+          bottomRow: Row(
             children: [
-              Text(
-                'الدورات القرآنية الاستثنائية (${courses.length})',
-                style: AppTypography.verveHeaderTitle(context),
-              ),
-              ElevatedButton.icon(
-                onPressed: () {
-                  AdminCourseFormDialog.show(
-                    context: context,
-                    mosque: mosque,
-                    sheikhs: sheikhs,
-                    halaqat: halaqat,
-                    allStudents: allStudents,
-                  );
-                },
-                icon: const Icon(Icons.add, size: 18),
-                label: Text('إضافة دورة استثنائية', style: AppTypography.buttonText()),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.terracottaPrimary,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              AdminHeaderActionPill(
+                key: const ValueKey('adminAddCourseButton'),
+                label: 'إضافة دورة',
+                icon: Icons.add_rounded,
+                filled: true,
+                onTap: () => AdminCourseFormDialog.show(
+                  context: context,
+                  mosque: mosque,
+                  sheikhs: sheikhs,
+                  halaqat: halaqat,
+                  allStudents: allStudents,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 6),
-
-        // Subtle Note in Verve Style
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            'معسكرات ومراجعات مكثفة محددة بأيام وساعات وأهداف واضحة؛ مرتبطة بجدول زمني محدد للتسميع.',
-            style: AppTypography.verveSubtitle(context),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Verve Minimalist List
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => context.read<DataService>().syncWithSupabase(),
             child: courses.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      48,
+                      16,
+                      bottomPadding + 20,
+                    ),
                     children: [
-                      SizedBox(height: MediaQuery.of(context).size.height * 0.2),
                       Center(
                         child: Text(
-                          'لا توجد دورات استثنائية مسجلة حالياً بالمسجد',
-                          style: AppTypography.verveSubtitle(context),
+                          'لا توجد دورات مسجلة حالياً',
+                          style: AppTypography.font(
+                            fontSize: 14,
+                            color: textSecondary,
+                          ),
                         ),
                       ),
                     ],
                   )
-                : ListView.separated(
+                : MihrabResponsiveListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      6,
+                      16,
+                      bottomPadding + 20,
+                    ),
+                    maxColumns: 2,
+                    twoColAt: 720,
+                    maxContentWidth: 1160,
+                    horizontalGap: 12,
+                    verticalGap: 10,
                     itemCount: courses.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
                     itemBuilder: (context, idx) {
-              final c = courses[idx];
-              final startStr = '${c.startDate.year}/${c.startDate.month}/${c.startDate.day}';
-              final endStr = '${c.endDate.year}/${c.endDate.month}/${c.endDate.day}';
-              final isCounts = c.countsTowardsQuranProgress;
-              final daysStr = c.daysOfWeek.map((d) => _getDayName(d)).where((s) => s.isNotEmpty).join('، ');
-              final serialNumber = (idx + 1).toString().padLeft(2, '0');
+                      final c = courses[idx];
+                      final startStr =
+                          '${c.startDate.year}/${c.startDate.month}/${c.startDate.day}';
+                      final endStr =
+                          '${c.endDate.year}/${c.endDate.month}/${c.endDate.day}';
+                      final isCounts = c.countsTowardsQuranProgress;
+                      final daysStr = c.daysOfWeek
+                          .map(_getDayName)
+                          .where((s) => s.isNotEmpty)
+                          .join('، ');
+                      final participantsLabel = c.studentIds.isEmpty
+                          ? 'جميع الطلاب'
+                          : '${c.studentIds.length} مشارك';
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 600;
+                      return AdminCalmCard(
+                        padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // العنوان + عدد المشاركين على الطرف الآخر
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    c.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.font(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.25,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(
+                                      alpha: effectiveDark ? 0.18 : 0.11,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: primary.withValues(
+                                        alpha: effectiveDark ? 0.36 : 0.24,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.groups_outlined,
+                                        size: 13.5,
+                                        color: primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        participantsLabel,
+                                        style: AppTypography.font(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
 
-                  final serialWidget = SizedBox(
-                    width: isNarrow ? 36 : 48,
-                    child: Text(
-                      serialNumber,
-                      style: AppTypography.verveNumber(context),
-                    ),
-                  );
+                            // الفترة الزمنية
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 14,
+                                  color: textSecondary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'من $startStr إلى $endStr',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.font(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
 
-                  final titleWidget = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c.name,
-                        style: AppTypography.verveTitle(context),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'من $startStr إلى $endStr',
-                        style: AppTypography.verveSubtitle(context),
-                      ),
-                    ],
-                  );
-
-                  final scheduleWidget = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'الجلسات: ${daysStr.isEmpty ? "كل الأيام" : daysStr} (${c.startTime ?? "16:00"} - ${c.endTime ?? "18:00"})',
-                        style: AppTypography.bodyRegular(context),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          UnifiedBadge(
-                            label: c.studentIds.isEmpty
-                                ? 'جميع طلاب المسجد'
-                                : '${c.studentIds.length} طالب مشارك',
-                            backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                            textColor: AppColors.terracottaPrimary,
-                          ),
-                          UnifiedBadge(
-                            label: isCounts ? 'تُحتسب بالختمة الرسمية' : 'نقاط تنافسية إضافية',
-                            backgroundColor: isCounts ? AppColors.gold.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15),
-                            textColor: isCounts ? AppColors.goldDark : Colors.orange,
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-
-                  final actionsWidget = Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'تعديل الدورة',
-                        icon: Icon(Icons.edit_outlined, color: AppTheme.gold, size: 20),
-                        onPressed: () => AdminCourseFormDialog.show(
-                          context: context,
-                          mosque: mosque,
-                          course: c,
-                          sheikhs: sheikhs,
-                          halaqat: halaqat,
-                          allStudents: allStudents,
+                            // الجلسات والاحتساب
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                _CourseTag(
+                                  icon: Icons.schedule_rounded,
+                                  label:
+                                      '${daysStr.isEmpty ? "كل الأيام" : daysStr} (${c.startTime ?? "16:00"} - ${c.endTime ?? "18:00"})',
+                                  accent: primary,
+                                  isDark: effectiveDark,
+                                ),
+                                _CourseTag(
+                                  icon: isCounts
+                                      ? Icons.verified_outlined
+                                      : Icons.star_outline_rounded,
+                                  label: isCounts
+                                      ? 'تُحتسب بالختمة الرسمية'
+                                      : 'نقاط تنافسية إضافية',
+                                  accent: isCounts
+                                      ? AppColors.emeraldSuccess
+                                      : AppColors.goldDark,
+                                  isDark: effectiveDark,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Divider(
+                              height: 1,
+                              thickness: 0.75,
+                              color: primary.withValues(
+                                alpha: effectiveDark ? 0.18 : 0.12,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                AdminCardIconAction(
+                                  icon: Icons.edit_outlined,
+                                  tooltip: 'تعديل الدورة',
+                                  color: AppColors.goldDark,
+                                  onPressed: () => AdminCourseFormDialog.show(
+                                    context: context,
+                                    mosque: mosque,
+                                    course: c,
+                                    sheikhs: sheikhs,
+                                    halaqat: halaqat,
+                                    allStudents: allStudents,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AdminCardIconAction(
+                                  icon: Icons.delete_outline_rounded,
+                                  tooltip: 'حذف الدورة',
+                                  color: Colors.redAccent,
+                                  onPressed: () =>
+                                      _confirmDeleteCourse(context, data, c),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ),
-                      IconButton(
-                        tooltip: 'حذف الدورة',
-                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
-                        onPressed: () => _confirmDeleteCourse(context, data, c),
-                      ),
-                    ],
-                  );
-
-                  if (isNarrow) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              serialWidget,
-                              const SizedBox(width: 8),
-                              Expanded(child: titleWidget),
-                              actionsWidget,
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 44),
-                            child: scheduleWidget,
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        serialWidget,
-                        const SizedBox(width: 8),
-                        Expanded(flex: 3, child: titleWidget),
-                        Expanded(flex: 4, child: scheduleWidget),
-                        actionsWidget,
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+                      );
+                    },
+                  ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
+
+class _CourseTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final bool isDark;
+
+  const _CourseTag({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.14 : 0.085),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.28 : 0.18),
+          width: 0.85,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.5, color: accent),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 11.8,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.88)
+                    : AppColors.lightTextPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

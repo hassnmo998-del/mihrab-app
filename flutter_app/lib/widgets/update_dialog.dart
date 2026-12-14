@@ -1,17 +1,21 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../core/theme/app_theme.dart';
+import '../presentation/widgets/mihrab_glass.dart';
+import '../screens/admin/widgets/admin_glass_sheets.dart';
 import '../services/app_update_service.dart';
 import '../services/update/release_notes.dart';
 
 // ─────────────────────────────────────────────
-// UpdateDialog — حوار التحديث التفاعلي
+// UpdateDialog — شاشة التحديث الإلزامية (Mihrab v2)
 // ─────────────────────────────────────────────
 
-/// حوار يعرض الإصدار الجديد و**ما الجديد فيه بخط كبير ظاهر**، ثم تقدم التنزيل، ثم زر
-/// التثبيت. زر الإجراء ثابت أسفل النافذة لا يتحرك مع تمرير الملاحظات فلا يختفي على
-/// هاتف صغير. بعد ضغط «تحديث الآن» لا يتوقف التنزيل: إغلاق الحوار أو التطبيق لا يلغيه،
-/// وانقطاع الاتصال يظهر هنا انتظاراً لا خطأً.
+/// نافذة التحديث بالتصميم الزجاجي الموحّد (Mihrab v2):
+/// - إلزامية عند الجاهزية للتثبيت (بلا زر «لاحقاً» وبلا إغلاق خارجي أو بزر الرجوع).
+/// - تعرض «ما الجديد في هذا الإصدار» ببطاقات زجاجية واضحة وخط مقروء، مع طيّ
+///   الإصدارات السابقة، وتثبيت زر التثبيت أسفل النافذة بلا حشو أو كلام زائد.
+/// - أثناء التنزيل وحده يُسمح بـ«متابعة في الخلفية»، وبلا أزرار إيقاف أو إلغاء.
 class UpdateDialog extends StatefulWidget {
   final UpdateInfo info;
   final AppUpdateService service;
@@ -25,13 +29,13 @@ class UpdateDialog extends StatefulWidget {
   /// مؤشر لتفادي فتح أكثر من نافذة تحديث في نفس الوقت
   static bool isShowing = false;
 
-  /// طريقة مساعدة لعرض الحوار.
+  /// عرض نافذة التحديث (لا تُغلق بالنقر خارجها لإلزامية التثبيت).
   static Future<void> show(
     BuildContext context,
     UpdateInfo info,
     AppUpdateService service,
   ) async {
-    // صمام أمان قاطع وحاسم: لا تفتح نافذة التحديث إطلاقاً إذا لم يكن الإصدار أحدث قطعياً من الإصدار المثبت
+    // صمام أمان قاطع: لا تفتح نافذة التحديث إذا لم يكن الإصدار أحدث قطعياً من المثبت
     if (!service.isNewerVersion(info.version, AppUpdateService.currentVersion)) {
       return;
     }
@@ -40,7 +44,8 @@ class UpdateDialog extends StatefulWidget {
     try {
       return await showDialog<void>(
         context: context,
-        barrierDismissible: true,
+        barrierDismissible: false,
+        barrierColor: Colors.black.withValues(alpha: 0.68),
         builder: (_) => UpdateDialog(info: info, service: service),
       );
     } finally {
@@ -53,10 +58,6 @@ class UpdateDialog extends StatefulWidget {
 }
 
 class _UpdateDialogState extends State<UpdateDialog> {
-  static const Color _emerald    = Color(0xFF1B5E20);
-  static const Color _lightGreen = Color(0xFF2E7D32);
-  static const Color _gold       = Color(0xFFD4AF37);
-
   late ParsedReleaseNotes _notes;
 
   bool get _isAndroid => !kIsWeb && Platform.isAndroid;
@@ -84,35 +85,69 @@ class _UpdateDialogState extends State<UpdateDialog> {
         builder: (context, _) {
           final service = widget.service;
           final state = service.state;
-          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final theme = Theme.of(context);
+          final isDark = theme.brightness == Brightness.dark;
+          final primary = theme.colorScheme.primary;
+          final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
+          final allowBack = state == SilentUpdateState.downloading;
 
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 22),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-            clipBehavior: Clip.antiAlias,
-            elevation: 12,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(state),
-                  // الجسم وحده يُمرَّر (ملاحظات طويلة، خط مكبَّر، هاتف صغير)؛ الزر أسفله ثابت
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildStatusSection(service, state),
-                          _buildWhatsNew(isDark),
-                        ],
+          return PopScope(
+            canPop: allowBack,
+            child: Dialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 20,
+              ),
+              child: Container(
+                key: const ValueKey('updateGlassDialog'),
+                constraints: BoxConstraints(
+                  maxWidth: 460,
+                  maxHeight: maxHeight,
+                ),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: MihrabGlass.cardFill(context),
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: MihrabGlass.glowingBorder(context),
+                    width: 1.25,
+                  ),
+                  boxShadow: MihrabGlass.glowShadows(context, floating: true),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(context, state, isDark, primary),
+                    Divider(
+                      height: 1,
+                      thickness: 0.9,
+                      color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                    ),
+                    // الجسم وحده يُمرَّر؛ زر التثبيت أسفله ثابت دائماً
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildStatusSection(
+                              context,
+                              service,
+                              state,
+                              isDark,
+                              primary,
+                            ),
+                            _buildWhatsNew(context, isDark, primary),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  _buildFooter(service, state, isDark),
-                ],
+                    _buildFooter(context, service, state, isDark, primary),
+                  ],
+                ),
               ),
             ),
           );
@@ -121,175 +156,117 @@ class _UpdateDialogState extends State<UpdateDialog> {
     );
   }
 
-  // ───────────────────────── الرأس ─────────────────────────
+  // ───────────────────────── الرأس الزجاجي المتدرّج ─────────────────────────
 
-  Widget _buildHeader(SilentUpdateState state) {
+  Widget _buildHeader(
+    BuildContext context,
+    SilentUpdateState state,
+    bool isDark,
+    Color primary,
+  ) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     final title = switch (state) {
       SilentUpdateState.downloading => 'جارٍ تحديث محراب',
-      SilentUpdateState.readyToInstall || SilentUpdateState.installing => 'تحديث محراب جاهز للتثبيت',
+      SilentUpdateState.readyToInstall ||
+      SilentUpdateState.installing =>
+        'تحديث محراب جاهز للتثبيت',
       _ => 'تحديث جديد متاح لمحراب',
     };
+
+    final headerIcon = switch (state) {
+      SilentUpdateState.downloading => Icons.downloading_rounded,
+      SilentUpdateState.readyToInstall ||
+      SilentUpdateState.installing =>
+        Icons.system_update_rounded,
+      _ => Icons.new_releases_rounded,
+    };
+
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-      decoration: const BoxDecoration(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 15),
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [_emerald, _lightGreen],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                ),
-                child: const Text('🕌', style: TextStyle(fontSize: 24)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                    height: 1.3,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFE9A8),
-                  border: Border.all(color: _gold, width: 1.2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  'الإصدار v${widget.info.version}',
-                  style: const TextStyle(
-                    color: Color(0xFF5A4300),
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14.5,
-                  ),
-                ),
-              ),
-              Text(
-                'أنت الآن على v${AppUpdateService.currentVersion}',
-                style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.8)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────── ما الجديد ───────────────────────
-
-  Widget _buildWhatsNew(bool isDark) {
-    final n = _notes;
-    if (n.isEmpty) return const SizedBox.shrink();
-    final accent = isDark ? Colors.green.shade200 : _emerald;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.auto_awesome_rounded, color: isDark ? _gold : const Color(0xFF996515), size: 22),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'ما الجديد في هذا الإصدار',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.3),
-              ),
-            ),
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            primary.withValues(alpha: isDark ? 0.24 : 0.14),
+            primary.withValues(alpha: isDark ? 0.06 : 0.02),
           ],
         ),
-        if (n.headline.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            n.headline,
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.5, color: accent),
-          ),
-        ],
-        const SizedBox(height: 12),
-        if (n.current.isNotEmpty)
-          for (final item in n.current) _noteCard(item, isDark)
-        else if (n.plain.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: _cardDecoration(isDark),
-            child: Text(n.plain, style: const TextStyle(fontSize: 15, height: 1.7)),
-          ),
-        if (n.previous.isNotEmpty) _buildPrevious(isDark),
-      ],
-    );
-  }
-
-  BoxDecoration _cardDecoration(bool isDark) => BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.06) : _lightGreen.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _lightGreen.withValues(alpha: isDark ? 0.35 : 0.22)),
-      );
-
-  Widget _noteCard(ReleaseNoteItem item, bool isDark) {
-    final bodyColor = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.88);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-      decoration: _cardDecoration(isDark),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: 26,
-            height: 26,
-            margin: const EdgeInsets.only(top: 1),
-            decoration: const BoxDecoration(color: _lightGreen, shape: BoxShape.circle),
-            child: const Icon(Icons.check_rounded, color: Colors.white, size: 18),
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: MihrabGlass.cardFill(context, tint: primary),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: primary.withValues(alpha: isDark ? 0.55 : 0.36),
+                width: 1.15,
+              ),
+            ),
+            child: Icon(headerIcon, color: primary, size: 24),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (item.title.isNotEmpty)
-                  Text(
-                    item.title,
-                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, height: 1.4),
+                Text(
+                  title,
+                  style: AppTypography.font(
+                    fontSize: 17.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1.25,
+                    color: textPrimary,
                   ),
-                if (item.body.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: item.title.isNotEmpty ? 3 : 0),
-                    child: Text(
-                      item.body,
-                      style: TextStyle(
-                        fontSize: item.title.isNotEmpty ? 14.5 : 15.5,
-                        fontWeight: item.title.isNotEmpty ? FontWeight.w500 : FontWeight.w600,
-                        height: 1.55,
-                        color: bodyColor,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: isDark ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(AppRadius.rPill),
+                        border: Border.all(
+                          color: primary.withValues(
+                            alpha: isDark ? 0.48 : 0.30,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        'الإصدار v${widget.info.version}',
+                        textDirection: TextDirection.ltr,
+                        style: AppTypography.font(
+                          fontSize: 12.2,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? Colors.white : primary,
+                        ),
                       ),
                     ),
-                  ),
+                    Text(
+                      'الحالي v${AppUpdateService.currentVersion}',
+                      style: AppTypography.font(
+                        fontSize: 11.8,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -298,31 +275,187 @@ class _UpdateDialogState extends State<UpdateDialog> {
     );
   }
 
-  /// الإصدارات السابقة مطوية: لا تزاحم الجديد، ومن أرادها فتحها.
-  Widget _buildPrevious(bool isDark) {
-    final muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72);
+  // ───────────────────────── ما الجديد ─────────────────────────
+
+  Widget _buildWhatsNew(BuildContext context, bool isDark, Color primary) {
+    final n = _notes;
+    if (n.isEmpty) return const SizedBox.shrink();
+
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.auto_awesome_rounded, color: primary, size: 19),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'ما الجديد في هذا الإصدار',
+                style: AppTypography.font(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  height: 1.3,
+                  color: textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (n.headline.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            n.headline,
+            style: AppTypography.font(
+              fontSize: 13.8,
+              fontWeight: FontWeight.w700,
+              height: 1.45,
+              color: primary,
+            ),
+          ),
+        ],
+        const SizedBox(height: 11),
+        if (n.current.isNotEmpty)
+          for (final item in n.current) _noteCard(context, item, isDark, primary)
+        else if (n.plain.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AdminCalmCard(
+              borderRadius: 15,
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                n.plain,
+                style: AppTypography.font(
+                  fontSize: 14.5,
+                  height: 1.6,
+                  color: textPrimary,
+                ),
+              ),
+            ),
+          ),
+        if (n.previous.isNotEmpty) _buildPrevious(context, isDark, primary),
+      ],
+    );
+  }
+
+  Widget _noteCard(
+    BuildContext context,
+    ReleaseNoteItem item,
+    bool isDark,
+    Color primary,
+  ) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: AdminCalmCard(
+        borderRadius: 15,
+        padding: const EdgeInsets.all(12.5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              margin: const EdgeInsets.only(top: 1),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: isDark ? 0.20 : 0.12),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: primary.withValues(alpha: isDark ? 0.45 : 0.28),
+                ),
+              ),
+              child: Icon(Icons.check_rounded, color: primary, size: 15),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (item.title.isNotEmpty)
+                    Text(
+                      item.title,
+                      style: AppTypography.font(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: 1.35,
+                        color: textPrimary,
+                      ),
+                    ),
+                  if (item.body.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: item.title.isNotEmpty ? 3 : 0,
+                      ),
+                      child: Text(
+                        item.body,
+                        style: AppTypography.font(
+                          fontSize: item.title.isNotEmpty ? 14 : 15,
+                          fontWeight: item.title.isNotEmpty
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          height: 1.5,
+                          color: item.title.isNotEmpty
+                              ? textSecondary
+                              : textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// الإصدارات السابقة مطوية بهدوء حتى لا تزاحم الجديد.
+  Widget _buildPrevious(BuildContext context, bool isDark, Color primary) {
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: 8),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 2),
+        childrenPadding: const EdgeInsets.only(bottom: 6),
+        iconColor: primary,
+        collapsedIconColor: muted,
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         title: Text(
           'ومن الإصدارات السابقة (${_notes.previous.length})',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: muted),
+          style: AppTypography.font(
+            fontSize: 13.4,
+            fontWeight: FontWeight.w700,
+            color: muted,
+          ),
         ),
         children: [
           for (final item in _notes.previous)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: 7),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('•  ', style: TextStyle(fontSize: 14, color: muted)),
+                  Text(
+                    '•  ',
+                    style: AppTypography.font(fontSize: 13.5, color: primary),
+                  ),
                   Expanded(
                     child: Text(
-                      item.title.isEmpty ? item.body : '${item.title}: ${item.body}',
-                      style: TextStyle(fontSize: 13.5, height: 1.55, color: muted),
+                      item.title.isEmpty
+                          ? item.body
+                          : '${item.title}: ${item.body}',
+                      style: AppTypography.font(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: muted,
+                      ),
                     ),
                   ),
                 ],
@@ -333,80 +466,111 @@ class _UpdateDialogState extends State<UpdateDialog> {
     );
   }
 
-  // ─────────────────────── الحالة ───────────────────────
+  // ───────────────────────── شريط الحالة ─────────────────────────
 
-  Widget _buildStatusSection(AppUpdateService service, SilentUpdateState state) {
+  Widget _buildStatusSection(
+    BuildContext context,
+    AppUpdateService service,
+    SilentUpdateState state,
+    bool isDark,
+    Color primary,
+  ) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     if (state == SilentUpdateState.downloading) {
       final waiting = service.isWaitingForNetwork;
+      final accent = waiting
+          ? (isDark ? const Color(0xFFE5B567) : const Color(0xFFB7791F))
+          : primary;
+
       return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    waiting ? 'بانتظار الاتصال بالإنترنت…' : 'جارٍ تنزيل التحديث...',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: waiting ? Colors.orange.shade800 : null,
+        padding: const EdgeInsets.only(bottom: 14),
+        child: AdminCalmCard(
+          borderRadius: 15,
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      waiting
+                          ? 'بانتظار الاتصال بالإنترنت…'
+                          : 'جارٍ تنزيل التحديث...',
+                      style: AppTypography.font(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: waiting ? accent : textPrimary,
+                      ),
                     ),
                   ),
-                ),
-                Text(
-                  service.formattedProgress,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _lightGreen),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: service.downloadProgress > 0 ? service.downloadProgress : null,
-                minHeight: 9,
-                backgroundColor: Colors.grey.shade200,
-                color: waiting ? Colors.orange : _lightGreen,
+                  Text(
+                    service.formattedProgress,
+                    style: AppTypography.font(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              service.formattedSize,
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              waiting
-                  ? 'ما نزل محفوظ. يُستكمل التنزيل تلقائياً حين يعود الاتصال، ولو أغلقت التطبيق.'
-                  : 'يستمر التنزيل إلى أن يكتمل ولو أغلقت هذه النافذة أو التطبيق.',
-              style: const TextStyle(fontSize: 12, height: 1.5, color: Colors.grey),
-            ),
-          ],
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: service.downloadProgress > 0
+                      ? service.downloadProgress
+                      : null,
+                  minHeight: 7,
+                  backgroundColor: accent.withValues(
+                    alpha: isDark ? 0.18 : 0.12,
+                  ),
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                service.formattedSize,
+                style: AppTypography.font(
+                  fontSize: 11.8,
+                  color: textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    if (state == SilentUpdateState.readyToInstall) {
+    if (state == SilentUpdateState.readyToInstall &&
+        service.statusMessage.contains('السماح بتثبيت')) {
+      final warn =
+          isDark ? const Color(0xFFE5B567) : const Color(0xFFB7791F);
       return Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
+          color: warn.withValues(alpha: isDark ? 0.14 : 0.09),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: warn.withValues(alpha: 0.34)),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.check_circle, color: Colors.green, size: 26),
-            const SizedBox(width: 10),
+            Icon(Icons.info_outline_rounded, color: warn, size: 18),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
-                _isAndroid
-                    ? 'اكتمل التنزيل! اضغط تثبيت لترقية التطبيق فوراً.'
-                    : 'اكتمل التنزيل! اضغط لإعادة التشغيل وتثبيت التحديث.',
-                style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 14, height: 1.4),
+                service.statusMessage,
+                style: AppTypography.font(
+                  fontSize: 12.4,
+                  fontWeight: FontWeight.w600,
+                  height: 1.45,
+                  color: textPrimary,
+                ),
               ),
             ),
           ],
@@ -416,20 +580,31 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
     if (state == SilentUpdateState.error) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(10),
+          color: Colors.redAccent.withValues(alpha: isDark ? 0.16 : 0.09),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.error_outline, color: Colors.red, size: 22),
+            const Icon(
+              Icons.error_outline_rounded,
+              color: Colors.redAccent,
+              size: 19,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 service.errorMessage ?? 'تعذر تنزيل التحديث، تحقق من الاتصال.',
-                style: const TextStyle(color: Colors.red, fontSize: 13, height: 1.4),
+                style: AppTypography.font(
+                  fontSize: 12.6,
+                  fontWeight: FontWeight.w700,
+                  height: 1.45,
+                  color: Colors.redAccent,
+                ),
               ),
             ),
           ],
@@ -440,85 +615,107 @@ class _UpdateDialogState extends State<UpdateDialog> {
     return const SizedBox.shrink();
   }
 
-  // ─────────────────────── الزر الثابت ───────────────────────
+  // ───────────────────────── الزر الإلزامي الثابت ─────────────────────────
 
-  Widget _buildFooter(AppUpdateService service, SilentUpdateState state, bool isDark) {
+  Widget _buildFooter(
+    BuildContext context,
+    AppUpdateService service,
+    SilentUpdateState state,
+    bool isDark,
+    Color primary,
+  ) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       decoration: BoxDecoration(
-        color: Theme.of(context).dialogTheme.backgroundColor ??
-            Theme.of(context).colorScheme.surfaceContainerHigh,
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.025)
+            : primary.withValues(alpha: 0.03),
         border: Border(
-          top: BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: 0.6)),
+          top: BorderSide(
+            color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
+            width: 0.9,
+          ),
         ),
       ),
-      child: _buildActionButtons(service, state),
+      child: _buildActionButtons(context, service, state, primary),
     );
   }
 
-  ButtonStyle get _primaryStyle => ElevatedButton.styleFrom(
-        backgroundColor: _lightGreen,
+  ButtonStyle _primaryStyle(Color primary) => ElevatedButton.styleFrom(
+        backgroundColor: primary,
         foregroundColor: Colors.white,
-        minimumSize: const Size.fromHeight(52),
+        minimumSize: const Size.fromHeight(50),
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       );
 
-  static const TextStyle _primaryLabel =
-      TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5);
-
-  Widget _laterButton() => TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('لاحقاً', style: TextStyle(color: Colors.grey, fontSize: 14.5)),
-      );
-
-  Widget _buildActionButtons(AppUpdateService service, SilentUpdateState state) {
+  Widget _buildActionButtons(
+    BuildContext context,
+    AppUpdateService service,
+    SilentUpdateState state,
+    Color primary,
+  ) {
     if (state == SilentUpdateState.downloading) {
-      return TextButton.icon(
-        onPressed: () => Navigator.of(context).pop(),
-        icon: const Icon(Icons.expand_more_rounded, size: 20),
-        label: const Text('متابعة في الخلفية', style: TextStyle(fontSize: 14.5)),
-      );
-    }
-
-    if (state == SilentUpdateState.readyToInstall) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ElevatedButton.icon(
-            onPressed: () => service.installDownloadedUpdate(),
-            icon: const Icon(Icons.rocket_launch_rounded, color: Colors.white, size: 22),
-            label: Text(
-              _isAndroid ? 'تثبيت الآن 🚀' : 'إعادة التشغيل وتثبيت 🔄',
-              style: _primaryLabel,
-            ),
-            style: _primaryStyle,
-          ),
-          _laterButton(),
-        ],
-      );
-    }
-
-    // متاح، أو تعذّر البدء
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ElevatedButton.icon(
-          onPressed: () => service.startDownload(widget.info),
-          icon: const Icon(Icons.download_rounded, color: Colors.white, size: 22),
-          label: Text(
-            state == SilentUpdateState.error ? 'إعادة المحاولة' : 'تحديث الآن',
-            style: _primaryLabel,
-          ),
-          style: _primaryStyle,
+      return Center(
+        child: AdminHeaderActionPill(
+          label: 'متابعة في الخلفية',
+          icon: Icons.expand_more_rounded,
+          onTap: () => Navigator.of(context).pop(),
         ),
-        _laterButton(),
-      ],
+      );
+    }
+
+    if (state == SilentUpdateState.readyToInstall ||
+        state == SilentUpdateState.installing) {
+      final isInstalling = state == SilentUpdateState.installing;
+      return ElevatedButton.icon(
+        key: const ValueKey('updateInstallNowButton'),
+        onPressed: isInstalling ? null : () => service.installDownloadedUpdate(),
+        icon: isInstalling
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Icon(
+                Icons.rocket_launch_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+        label: Text(
+          isInstalling
+              ? 'جارٍ فتح المثبّت...'
+              : (_isAndroid ? 'تثبيت الآن' : 'إعادة التشغيل والتثبيت'),
+          style: AppTypography.font(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+        style: _primaryStyle(primary),
+      );
+    }
+
+    // متاح أو تعذّر البدء — بلا زر «لاحقاً» لإلزامية التحديث
+    return ElevatedButton.icon(
+      key: const ValueKey('updateStartDownloadButton'),
+      onPressed: () => service.startDownload(widget.info),
+      icon: const Icon(Icons.download_rounded, color: Colors.white, size: 20),
+      label: Text(
+        state == SilentUpdateState.error ? 'إعادة المحاولة' : 'تحديث الآن',
+        style: AppTypography.font(
+          fontSize: 15.5,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
+      style: _primaryStyle(primary),
     );
   }
 }

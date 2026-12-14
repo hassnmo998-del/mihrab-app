@@ -1,284 +1,302 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
-import '../../../presentation/widgets/widgets.dart';
-import '../../../widgets/qr_dialogs.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
+/// قسم «الجوائز» للطالب وولي الأمر:
+/// - ترويسة زجاجية تعرض الرصيد المتاح بلا بطاقة تدرّج مكررة.
+/// - بطاقات جوائز زجاجية هادئة مع فتح نافذة باركود الصراف الزجاجية مباشرةً.
 class StudentRewardsTab extends StatelessWidget {
   final Student student;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const StudentRewardsTab({
     super.key,
     required this.student,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    // Student only sees active rewards
-    final availableRewards = data.getRewards(mosqueId: student.mosqueId).where((r) => r.isActive).toList();
-    final myRedemptions = data.getRedemptions(studentId: student.id);
-    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDarkTheme ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDarkTheme = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary =
+        isDarkTheme ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = isDarkTheme
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
+    final goldAccent =
+        isDarkTheme ? const Color(0xFFE0B866) : const Color(0xFFA6782A);
+    final hairline = primary.withValues(alpha: isDarkTheme ? 0.20 : 0.13);
 
-    return RefreshIndicator(
-      onRefresh: () => data.syncWithSupabase(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Points Balance Banner (Verve Sunset Twilight Gradient)
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: AppColors.sunsetTwilightGradient,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: AppShadows.heroBanner,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
+    final availableRewards = data
+        .getRewards(mosqueId: student.mosqueId)
+        .where((r) => r.isActive)
+        .toList();
+    final myRedemptions = data.getRedemptions(studentId: student.id);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdminSectionHeader(
+          title: 'الجوائز',
+          count: availableRewards.length,
+          onBack: onBack,
+          bottomRow: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                decoration: BoxDecoration(
+                  color: goldAccent.withValues(
+                    alpha: isDarkTheme ? 0.16 : 0.10,
                   ),
-                  child: const Icon(Icons.stars_rounded, color: Colors.white, size: 30),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: goldAccent.withValues(
+                      alpha: isDarkTheme ? 0.40 : 0.28,
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'رصيد نقاطك المتاحة للاستبدال',
-                        style: AppTypography.bodyRegular(
-                          context,
-                          color: const Color(0xFFF9EAE1),
-                          fontSize: 12.5,
-                        ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.stars_rounded, size: 15, color: goldAccent),
+                    const SizedBox(width: 6),
+                    Text(
+                      'رصيدك: ${student.totalPoints} نقطة',
+                      style: AppTypography.font(
+                        fontSize: 12.6,
+                        fontWeight: FontWeight.w800,
+                        color: goldAccent,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${student.totalPoints} نقطة',
-                        style: AppTypography.titleBold(
-                          context,
-                          color: Colors.white,
-                          fontSize: 26,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => data.syncWithSupabase(),
+            child: availableRewards.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      48,
+                      16,
+                      bottomPadding + 20,
+                    ),
+                    children: [
+                      Center(
+                        child: Text(
+                          'لا توجد جوائز معروضة حالياً',
+                          style: AppTypography.font(
+                            fontSize: 13.8,
+                            color: textSecondary,
+                          ),
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
+                  )
+                : MihrabResponsiveListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      6,
+                      16,
+                      bottomPadding + 20,
+                    ),
+                    maxColumns: 2,
+                    twoColAt: 700,
+                    maxContentWidth: 1120,
+                    horizontalGap: 12,
+                    verticalGap: 10,
+                    itemCount: availableRewards.length,
+                    itemBuilder: (context, index) {
+                      final reward = availableRewards[index];
+                      final canAfford =
+                          student.totalPoints >= reward.pointsCost;
+                      final redeemedTimes = myRedemptions
+                          .where((r) => r.rewardId == reward.id)
+                          .length;
+                      final maxAffordable = reward.pointsCost > 0
+                          ? (student.totalPoints ~/ reward.pointsCost)
+                          : 1;
 
-          // Available Rewards List Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text(
-                  'الجوائز المتاحة للاستبدال',
-                  style: AppTypography.verveHeaderTitle(context),
-                ),
-                Text(
-                  '${availableRewards.length} جائزة معروضة',
-                  style: AppTypography.bodyRegular(context, fontSize: 12.5),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              'استعرض الجوائز المتاحة وتوجه للصراف المعتمد لمسح هويتك واستلام مكافأتك فوراً برصيد نقاطك.',
-              style: AppTypography.verveSubtitle(context),
-            ),
-          ),
-          const SizedBox(height: 14),
+                      final metaParts = <String>[
+                        if (canAfford && maxAffordable > 1)
+                          'متاح صرف حتى $maxAffordable مرات',
+                        if (redeemedTimes > 0)
+                          'صُرفت سابقاً $redeemedTimes مرة',
+                      ];
 
-          // Rewards Verve List
-          if (availableRewards.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  'لم يقم مشرف المسجد بإضافة جوائز بعد',
-                  style: AppTypography.verveSubtitle(context),
-                ),
-              ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: availableRewards.length,
-              separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
-              itemBuilder: (context, index) {
-                final reward = availableRewards[index];
-                final canAfford = student.totalPoints >= reward.pointsCost;
-                final studentRedemptions = myRedemptions.where((r) => r.rewardId == reward.id).toList();
-                final redeemedTimes = studentRedemptions.length;
-                final maxAffordable = reward.pointsCost > 0 ? (student.totalPoints ~/ reward.pointsCost) : 1;
-                final serialNumber = (index + 1).toString().padLeft(2, '0');
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isMobile = constraints.maxWidth < 500;
-
-                      final claimBtn = ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: canAfford ? AppColors.terracottaPrimary : (isDarkTheme ? Colors.white10 : const Color(0xFFE2E8F0)),
-                          foregroundColor: canAfford ? Colors.white : (isDarkTheme ? Colors.white38 : Colors.grey.shade600),
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          elevation: 0,
-                        ),
-                        onPressed: canAfford
-                            ? () {
-                          showDialog(
-                            context: context,
-                            builder: (_) => StudentRedemptionQrDialog(student: student, reward: reward),
-                          );
-                        }
-                            : null,
-                        child: Text(
-                          canAfford ? 'استبدال الجائزة' : 'النقاط لا تكفي',
-                          style: AppTypography.buttonText(
-                            color: canAfford ? Colors.white : (isDarkTheme ? Colors.white38 : Colors.grey.shade600),
-                          ),
-                        ),
-                      );
-
-                      final badgesWrap = Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          UnifiedBadge(
-                            label: '${reward.pointsCost} نقطة 🪙',
-                            backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                            textColor: AppColors.goldDark,
-                          ),
-                          if (canAfford && maxAffordable > 1)
-                            UnifiedBadge(
-                              label: 'متاح صرف حتى $maxAffordable مرات',
-                              backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                              textColor: AppColors.terracottaPrimary,
-                            ),
-                          if (redeemedTimes > 0)
-                            UnifiedBadge(
-                              label: 'صُرفت سابقاً $redeemedTimes مرة',
-                              backgroundColor: isDarkTheme ? Colors.white10 : const Color(0xFFF1F5F9),
-                              textColor: isDarkTheme ? Colors.white70 : AppColors.obsidianEspresso,
-                            ),
-                        ],
-                      );
-
-                      if (isMobile) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      return AdminCalmCard(
+                        borderRadius: 17,
+                        padding: const EdgeInsets.fromLTRB(14, 13, 14, 11),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SizedBox(
-                                  width: 32,
-                                  child: Text(
-                                    serialNumber,
-                                    style: AppTypography.verveNumber(context),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text(reward.title, style: AppTypography.verveTitle(context)),
-                                      if (reward.description != null && reward.description!.isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text(reward.description!, style: AppTypography.verveSubtitle(context)),
+                                      Text(
+                                        reward.title,
+                                        style: AppTypography.font(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                      if (reward.description != null &&
+                                          reward.description!
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          reward.description!.trim(),
+                                          style: AppTypography.font(
+                                            fontSize: 12.4,
+                                            height: 1.4,
+                                            color: textSecondary,
+                                          ),
+                                        ),
                                       ],
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: goldAccent.withValues(
+                                      alpha: isDarkTheme ? 0.16 : 0.10,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: goldAccent.withValues(
+                                        alpha: isDarkTheme ? 0.36 : 0.24,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${reward.pointsCost} نقطة',
+                                    style: AppTypography.font(
+                                      fontSize: 12.2,
+                                      fontWeight: FontWeight.w800,
+                                      color: goldAccent,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 38),
-                              child: badgesWrap,
-                            ),
-                            const SizedBox(height: 10),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 38),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: claimBtn,
+                            if (metaParts.isNotEmpty) ...[
+                              const SizedBox(height: 7),
+                              Text(
+                                metaParts.join(' • '),
+                                style: AppTypography.font(
+                                  fontSize: 11.8,
+                                  fontWeight: FontWeight.w600,
+                                  color: textSecondary,
+                                ),
                               ),
+                            ],
+                            const SizedBox(height: 10),
+                            Divider(height: 1, thickness: 0.9, color: hairline),
+                            const SizedBox(height: 9),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: canAfford
+                                  ? AdminHeaderActionPill(
+                                      label: 'استبدال الجائزة',
+                                      icon: Icons.qr_code_2_rounded,
+                                      filled: true,
+                                      onTap: () => showMihrabQrSheet(
+                                        context: context,
+                                        title: 'أبرز الباركود للصراف',
+                                        name: reward.title,
+                                        subtitle: student.fullName,
+                                        profileImageUrl:
+                                            student.profileImageUrl,
+                                        code: student.code,
+                                        icon: Icons.qr_code_2_rounded,
+                                        details: [
+                                          MihrabSheetDetailItem(
+                                            icon: Icons.card_giftcard_outlined,
+                                            label: 'الجائزة',
+                                            value: reward.title,
+                                          ),
+                                          MihrabSheetDetailItem(
+                                            icon: Icons.stars_rounded,
+                                            label: 'التكلفة',
+                                            value: '${reward.pointsCost} نقطة',
+                                          ),
+                                          MihrabSheetDetailItem(
+                                            icon: Icons
+                                                .account_balance_wallet_outlined,
+                                            label: 'رصيدك',
+                                            value:
+                                                '${student.totalPoints} نقطة',
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDarkTheme
+                                            ? Colors.white
+                                                .withValues(alpha: 0.06)
+                                            : Colors.black
+                                                .withValues(alpha: 0.045),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'النقاط لا تكفي',
+                                        style: AppTypography.font(
+                                          fontSize: 12.2,
+                                          fontWeight: FontWeight.w700,
+                                          color: textSecondary.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                             ),
                           ],
-                        );
-                      }
-
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // 01, 02 Serial Number
-                          SizedBox(
-                            width: 44,
-                            child: Text(
-                              serialNumber,
-                              style: AppTypography.verveNumber(context),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-
-                          // Reward Details
-                          Expanded(
-                            flex: 4,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(reward.title, style: AppTypography.verveTitle(context)),
-                                if (reward.description != null && reward.description!.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(reward.description!, style: AppTypography.verveSubtitle(context)),
-                                ],
-                                const SizedBox(height: 6),
-                                badgesWrap,
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-
-                          // Claim Action Button
-                          claimBtn,
-                        ],
+                        ),
                       );
                     },
                   ),
-                );
-              },
-            ),
-        ],
-      ),
-    ),
+          ),
+        ),
+      ],
     );
   }
 }

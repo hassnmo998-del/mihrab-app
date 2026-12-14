@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../models/adhan_sound.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/adhan_data.dart';
 import '../../../services/adhan_service.dart';
 import '../../../services/app_notification_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 import '../dialogs/adhan_permissions_dialog.dart';
 import '../dialogs/adhan_sound_picker_dialog.dart';
 
-/// Top Audio Card for Adhan sound selection, live preview, and notification controls.
-/// Styled following the Quran audio bar aesthetic with Damascus gold accents.
+/// بطاقة صوت الأذان والمؤذن بالتصميم الزجاجي الموحّد (مع إمكانية تضمين شريط الموقع بداخلها).
 ///
 /// مثل شريط القرآن تماماً: على الهاتف صف مضغوط (تشغيل، اسم المؤذن، زر الترس) والخيارات
-/// مطوية تحته تُفتح بالزر؛ وعلى الشاشات العريضة مفتوح دائماً.
+/// مطوية تحته تُفتح بالزر؛ وعلى الشاشات العريضة (600 فأكثر) مفتوح دائماً.
 class AdhanAudioCard extends StatefulWidget {
   final bool isDark;
   final EdgeInsetsGeometry margin;
@@ -20,11 +21,19 @@ class AdhanAudioCard extends StatefulWidget {
   /// يتجاوز الكشف التلقائي (العرض < 600 هاتف)، كما في شريط القرآن.
   final bool? isMobile;
 
+  /// شريط الموقع والإعدادات المُضمّن داخل بطاقة المؤذن (اختياري).
+  final Widget? locationFooter;
+
+  /// إظهار شريط إسكات الأذان داخل البطاقة (يُخفى عندما تتولاه الشاشة الرئيسية منعاً للتكرار).
+  final bool showLiveBanner;
+
   const AdhanAudioCard({
     super.key,
     required this.isDark,
     this.margin = const EdgeInsets.only(bottom: 16),
     this.isMobile,
+    this.locationFooter,
+    this.showLiveBanner = true,
   });
 
   @override
@@ -41,6 +50,9 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
   @override
   Widget build(BuildContext context) {
     final service = AdhanService.instance;
+    final theme = Theme.of(context);
+    final dark = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
 
     return ValueListenableBuilder<AdhanSound>(
       valueListenable: service.selectedSoundNotifier,
@@ -52,49 +64,46 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
               valueListenable: service.liveFiringPrayerNotifier,
               builder: (context, livePrayer, _) {
                 final isLiveFiring = livePrayer != null;
+                final showInlineBanner = isLiveFiring && widget.showLiveBanner;
 
                 return Container(
                   margin: margin,
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkCard : AppColors.lightCard,
-                    borderRadius: BorderRadius.circular(18),
+                    color: MihrabGlass.cardFill(context, highlighted: isLiveFiring),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: isLiveFiring
-                          ? Colors.orange
-                          : AppColors.gold.withValues(alpha: 0.35),
-                      width: isLiveFiring ? 2 : 1,
+                      color: MihrabGlass.glowingBorder(context, highlighted: isLiveFiring),
+                      width: isLiveFiring ? 1.5 : 1.1,
                     ),
-                    boxShadow: [
-                      if (isLiveFiring)
-                        BoxShadow(
-                          color: Colors.orange.withValues(alpha: 0.2),
-                          blurRadius: 16,
-                          spreadRadius: 2,
-                        ),
-                    ],
+                    boxShadow: MihrabGlass.glowShadows(context, highlighted: isLiveFiring),
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(17),
+                    borderRadius: BorderRadius.circular(19),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (isLiveFiring)
+                        if (showInlineBanner)
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            color: Colors.red.withValues(alpha: 0.15),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: primary.withValues(alpha: dark ? 0.20 : 0.10),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: primary.withValues(alpha: 0.22),
+                                ),
+                              ),
+                            ),
                             child: Row(
                               children: [
-                                const Icon(Icons.volume_up_rounded,
-                                    size: 18, color: Colors.redAccent),
+                                Icon(Icons.volume_up_rounded, size: 18, color: primary),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'يصدح الآن أذان $livePrayer بصوت ${selectedSound.muezzinOrLocation} 🕌',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12.5,
-                                      color: Colors.redAccent,
+                                    'يصدح الآن أذان $livePrayer',
+                                    style: AppTypography.font(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.8,
+                                      color: dark ? Colors.white : AppColors.lightTextPrimary,
                                     ),
                                   ),
                                 ),
@@ -102,25 +111,28 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                                   onPressed: () => service.silenceAdhan(),
                                   style: TextButton.styleFrom(
                                     visualDensity: VisualDensity.compact,
-                                    backgroundColor: Colors.redAccent,
+                                    backgroundColor: primary,
                                     foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                   ),
-                                  icon: const Icon(Icons.volume_off_rounded, size: 16),
-                                  label: const Text('إسكات الأذان 🔇',
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold)),
+                                  icon: const Icon(Icons.volume_off_rounded, size: 15),
+                                  label: Text(
+                                    'إسكات',
+                                    style: AppTypography.font(
+                                      fontSize: 11.8,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final isMobile =
@@ -128,34 +140,23 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                               final singleLine = constraints.maxWidth >= 720;
 
                               final transport = [
-                                _playButton(context, selectedSound),
-                                const SizedBox(width: 10),
+                                _playButton(context, selectedSound, primary),
+                                const SizedBox(width: 11),
                                 Expanded(
-                                  child: _soundTitle(context, selectedSound),
+                                  child: _soundTitle(context, selectedSound, dark, primary),
                                 ),
                               ];
 
                               final options = Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                alignment: singleLine
-                                    ? WrapAlignment.end
-                                    : WrapAlignment.start,
+                                spacing: 7,
+                                runSpacing: 7,
+                                alignment: singleLine ? WrapAlignment.end : WrapAlignment.start,
                                 children: [
-                                  // Sound picker pill (111 sounds)
-                                  _pickerPill(context, selectedSound),
-
-                                  // Master toggle pill with permission check
-                                  _enableTogglePill(context, isEnabled),
-
-                                  // Sticky notification pill (pinned prayer in notification drawer)
-                                  _stickyNotificationPill(context),
-
-                                  // Iqama times adjustment pill
-                                  _iqamaSettingsPill(context),
-
-                                  // Volume pill
-                                  _volumePill(context),
+                                  _pickerPill(context, selectedSound, dark, primary),
+                                  _enableTogglePill(context, isEnabled, dark, primary),
+                                  _stickyNotificationPill(context, dark, primary),
+                                  _iqamaSettingsPill(context, dark, primary),
+                                  _volumePill(context, dark, primary),
                                 ],
                               );
 
@@ -168,10 +169,10 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                                       children: [
                                         ...transport,
                                         const SizedBox(width: 6),
-                                        _expandToggleButton(),
+                                        _expandToggleButton(dark, primary),
                                       ],
                                     ),
-                                    _buildCollapsibleOptions(options),
+                                    _buildCollapsibleOptions(options, dark, primary),
                                   ],
                                 );
                               }
@@ -199,8 +200,20 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                           ),
                         ),
 
-                        // Progress indicator line when previewing
-                        _progressLine(),
+                        // شريط الموقع المدمج بداخل بطاقة المؤذن إن وُجد
+                        if (widget.locationFooter != null) ...[
+                          Divider(
+                            height: 1,
+                            thickness: 0.8,
+                            indent: 14,
+                            endIndent: 14,
+                            color: primary.withValues(alpha: dark ? 0.22 : 0.16),
+                          ),
+                          widget.locationFooter!,
+                        ],
+
+                        // خط التقدم أثناء المعاينة
+                        _progressLine(primary),
                       ],
                     ),
                   ),
@@ -214,53 +227,56 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
   }
 
   /// زر الترس والسهم: يطوي الخيارات ويفتحها (نفس زر شريط القرآن)
-  Widget _expandToggleButton() {
-    final gold = isDark ? AppColors.goldLight : AppColors.goldDark;
+  Widget _expandToggleButton(bool dark, Color primary) {
     return Tooltip(
-      message: _isExpanded ? 'إخفاء خيارات الأذان' : 'خيارات الأذان: الصوت والتفعيل والإقامة',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _isExpanded = !_isExpanded),
-        child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 7),
-          decoration: BoxDecoration(
-            color: _isExpanded
-                ? AppColors.gold.withValues(alpha: 0.18)
-                : (isDark ? AppColors.darkSurface : AppColors.lightInputFill),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
+      message: _isExpanded ? 'إخفاء خيارات الأذان' : 'خيارات الأذان',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: () => setState(() => _isExpanded = !_isExpanded),
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
               color: _isExpanded
-                  ? AppColors.goldDark
-                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.settings_rounded, size: 16, color: gold),
-              const SizedBox(width: 3),
-              Icon(
-                _isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                size: 16,
-                color: gold,
+                  ? primary.withValues(alpha: dark ? 0.22 : 0.12)
+                  : primary.withValues(alpha: dark ? 0.10 : 0.06),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: _isExpanded
+                    ? primary.withValues(alpha: 0.72)
+                    : primary.withValues(alpha: dark ? 0.30 : 0.22),
               ),
-            ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.settings_rounded, size: 16, color: primary),
+                const SizedBox(width: 2),
+                Icon(
+                  _isExpanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: primary,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// الخيارات المطوية تحت الصف العلوي على الهاتف
-  Widget _buildCollapsibleOptions(Widget options) {
+  Widget _buildCollapsibleOptions(Widget options, bool dark, Color primary) {
     return AnimatedSize(
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeInOut,
       alignment: Alignment.topCenter,
       child: _isExpanded
           ? Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -268,9 +284,9 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                   Divider(
                     height: 1,
                     thickness: 0.8,
-                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    color: primary.withValues(alpha: dark ? 0.22 : 0.16),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   options,
                 ],
               ),
@@ -279,7 +295,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _playButton(BuildContext context, AdhanSound sound) {
+  Widget _playButton(BuildContext context, AdhanSound sound, Color primary) {
     final service = AdhanService.instance;
 
     return ValueListenableBuilder<AdhanSound?>(
@@ -297,30 +313,37 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                 final activeBuffer = isThis && isBuffering;
 
                 return Material(
+                  color: Colors.transparent,
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: Ink(
-                    width: 44,
-                    height: 44,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
+                      shape: BoxShape.circle,
                       gradient: LinearGradient(
-                        colors: activePlay
-                            ? [Colors.orange, AppColors.goldDark]
-                            : [
-                                Theme.of(context).primaryColor,
-                                AppColors.goldDark
-                              ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                        colors: [
+                          primary,
+                          Color.alphaBlend(Colors.black.withValues(alpha: 0.18), primary),
+                        ],
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primary.withValues(alpha: activePlay ? 0.42 : 0.24),
+                          blurRadius: activePlay ? 12 : 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: InkWell(
                       onTap: () => service.playPreview(sound),
                       child: Center(
                         child: activeBuffer
                             ? const SizedBox(
-                                width: 18,
-                                height: 18,
+                                width: 17,
+                                height: 17,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2.2,
                                   color: Colors.white,
@@ -331,7 +354,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                                     ? Icons.pause_rounded
                                     : Icons.play_arrow_rounded,
                                 color: Colors.white,
-                                size: 28,
+                                size: 26,
                               ),
                       ),
                     ),
@@ -345,9 +368,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _soundTitle(BuildContext context, AdhanSound sound) {
-    final gold = isDark ? AppColors.goldLight : AppColors.goldDark;
-
+  Widget _soundTitle(BuildContext context, AdhanSound sound, bool dark, Color primary) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -356,10 +377,10 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
           sound.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.amiri(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
+          style: AppTypography.font(
+            fontSize: 14.2,
+            fontWeight: FontWeight.w800,
+            color: dark ? Colors.white : AppColors.lightTextPrimary,
           ),
         ),
         const SizedBox(height: 2),
@@ -367,44 +388,48 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
           sound.muezzinOrLocation,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
+          style: AppTypography.font(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: gold,
+            color: dark ? Colors.white70 : primary,
           ),
         ),
       ],
     );
   }
 
-  Widget _pickerPill(BuildContext context, AdhanSound sound) {
-    final displayName = sound.title.isNotEmpty
-        ? sound.title
-        : sound.muezzinOrLocation;
+  BoxDecoration _pillDecoration(bool dark, Color primary, {bool active = false, Color? accent}) {
+    final c = accent ?? primary;
+    return BoxDecoration(
+      color: active
+          ? c.withValues(alpha: dark ? 0.20 : 0.11)
+          : primary.withValues(alpha: dark ? 0.08 : 0.045),
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(
+        color: active
+            ? c.withValues(alpha: dark ? 0.58 : 0.44)
+            : primary.withValues(alpha: dark ? 0.24 : 0.18),
+        width: 0.9,
+      ),
+    );
+  }
+
+  Widget _pickerPill(BuildContext context, AdhanSound sound, bool dark, Color primary) {
+    final displayName = sound.title.isNotEmpty ? sound.title : sound.muezzinOrLocation;
 
     return Tooltip(
-      message: 'صوت الأذان المختار: ${sound.title} (${sound.muezzinOrLocation})\nاضغط لتغيير الصوت (${AdhanData.allSounds.length} صوت متاح)',
+      message: 'تغيير المؤذن (${AdhanData.allSounds.length} صوتاً)',
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => AdhanSoundPickerDialog.show(context, isDark: isDark),
+        borderRadius: BorderRadius.circular(11),
+        onTap: () => AdhanSoundPickerDialog.show(context, isDark: dark),
         child: Container(
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-            ),
-          ),
+          decoration: _pillDecoration(dark, primary),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.record_voice_over_rounded,
-                size: 15,
-                color: isDark ? AppColors.goldLight : AppColors.goldDark,
-              ),
+              Icon(Icons.record_voice_over_rounded, size: 14.5, color: primary),
               const SizedBox(width: 5),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 130),
@@ -412,11 +437,15 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                   displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                  style: AppTypography.font(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: dark ? Colors.white : AppColors.lightTextPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: 2),
-              const Icon(Icons.expand_more_rounded, size: 16, color: Colors.grey),
+              Icon(Icons.expand_more_rounded, size: 15, color: primary),
             ],
           ),
         ),
@@ -424,31 +453,33 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _enableTogglePill(BuildContext context, bool isEnabled) {
+  Widget _enableTogglePill(BuildContext context, bool isEnabled, bool dark, Color primary) {
     final service = AdhanService.instance;
+    final activeAccent = dark ? const Color(0xFF34D399) : const Color(0xFF059669);
 
     return Tooltip(
-      message: isEnabled ? 'الأذان مفعّل 🔔 - اضغط للتعطيل' : 'الأذان صامت 🔕 - اضغط للتفعيل',
+      message: isEnabled ? 'إيقاف تنبيه الأذان' : 'تفعيل تنبيه الأذان',
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(11),
         onTap: () async {
           if (!isEnabled) {
-            // Check strict permissions on Android before turning on!
             final status = await service.checkPermissionsStatus();
             if (!status.isFullyGuaranteed) {
               if (context.mounted) {
                 final approved = await AdhanPermissionsDialog.show(
                   context,
-                  isDark: isDark,
+                  isDark: dark,
                 );
                 if (approved) {
                   final newStatus = await service.checkPermissionsStatus();
                   if (!newStatus.notificationsGranted) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('⚠️ تم رفض تفعيل الأذان: يجب منح إذن الإشعارات أولاً لتصلك التنبيهات'),
-                          backgroundColor: Colors.redAccent,
+                        SnackBar(
+                          content: Text(
+                            'يرجى منح إذن الإشعارات أولاً لتفعيل تنبيه الأذان',
+                            style: AppTypography.font(fontSize: 12.5, color: Colors.white),
+                          ),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
@@ -458,10 +489,13 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                   await service.setAdhanEnabled(true);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('تم تفعيل تنبيهات الأذان بنجاح 🔔'),
+                      SnackBar(
+                        content: Text(
+                          'تم تفعيل تنبيهات الأذان بنجاح',
+                          style: AppTypography.font(fontSize: 12.5, color: Colors.white),
+                        ),
                         behavior: SnackBarBehavior.floating,
-                        duration: Duration(seconds: 2),
+                        duration: const Duration(seconds: 2),
                       ),
                     );
                   }
@@ -472,7 +506,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
             final newStatus = await service.checkPermissionsStatus();
             if (!newStatus.notificationsGranted) {
               if (context.mounted) {
-                await AdhanPermissionsDialog.show(context, isDark: isDark);
+                await AdhanPermissionsDialog.show(context, isDark: dark);
               }
               return;
             }
@@ -484,19 +518,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
         child: Container(
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: isEnabled
-                ? (isDark
-                    ? Colors.green.withValues(alpha: 0.2)
-                    : Colors.green.withValues(alpha: 0.12))
-                : (isDark ? AppColors.darkSurface : AppColors.lightInputFill),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isEnabled
-                  ? Colors.green.withValues(alpha: 0.6)
-                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-            ),
-          ),
+          decoration: _pillDecoration(dark, primary, active: isEnabled, accent: activeAccent),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -504,18 +526,16 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                 isEnabled
                     ? Icons.notifications_active_rounded
                     : Icons.notifications_off_outlined,
-                size: 15,
-                color: isEnabled ? Colors.green : Colors.grey,
+                size: 14.5,
+                color: isEnabled ? activeAccent : (dark ? Colors.white54 : Colors.black45),
               ),
               const SizedBox(width: 5),
               Text(
-                isEnabled ? 'الأذان: مفعّل 🔔' : 'الأذان: صامت 🔕',
-                style: TextStyle(
+                isEnabled ? 'الأذان مفعّل' : 'الأذان صامت',
+                style: AppTypography.font(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.bold,
-                  color: isEnabled
-                      ? Colors.green
-                      : (isDark ? Colors.white60 : Colors.black54),
+                  fontWeight: FontWeight.w700,
+                  color: isEnabled ? activeAccent : (dark ? Colors.white70 : Colors.black54),
                 ),
               ),
             ],
@@ -525,18 +545,16 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _stickyNotificationPill(BuildContext context) {
+  Widget _stickyNotificationPill(BuildContext context, bool dark, Color primary) {
     final notifService = AppNotificationService.instance;
 
     return ValueListenableBuilder<bool>(
       valueListenable: notifService.isStickyEnabledNotifier,
       builder: (context, isSticky, _) {
         return Tooltip(
-          message: isSticky
-              ? 'تثبيت الصلاة القادمة بشريط الإشعارات: مفعّل 📌 (اضغط للإلغاء)'
-              : 'تثبيت كرت الصلاة القادمة والإقامة بشريط الإشعارات دائماً 📌 (اضغط للتفعيل)',
+          message: isSticky ? 'إلغاء شريط المواقيت الدائم' : 'تثبيت المواقيت بشريط الإشعارات',
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(11),
             onTap: () async {
               if (!isSticky) {
                 final granted = await notifService.checkPermissionStatus();
@@ -545,9 +563,11 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                   if (!reqResult) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('⚠️ يرجى منح إذن الإشعارات من إعدادات النظام لتثبيت الصلاة بالشريط العلوي'),
-                          backgroundColor: Colors.redAccent,
+                        SnackBar(
+                          content: Text(
+                            'يرجى منح إذن الإشعارات لتثبيت شريط المواقيت',
+                            style: AppTypography.font(fontSize: 12.5, color: Colors.white),
+                          ),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
@@ -559,10 +579,13 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                 await AdhanService.instance.refreshStickyNotification();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('تم تثبيت كرت الصلاة القادمة في شريط الإشعارات بنجاح 📌'),
+                    SnackBar(
+                      content: Text(
+                        'تم تثبيت شريط المواقيت في الإشعارات',
+                        style: AppTypography.font(fontSize: 12.5, color: Colors.white),
+                      ),
                       behavior: SnackBarBehavior.floating,
-                      duration: Duration(seconds: 2),
+                      duration: const Duration(seconds: 2),
                     ),
                   );
                 }
@@ -570,10 +593,13 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                 await notifService.setStickyNotificationEnabled(false);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('تم إزالة كرت الصلاة من شريط الإشعارات'),
+                    SnackBar(
+                      content: Text(
+                        'تم إزالة شريط المواقيت من الإشعارات',
+                        style: AppTypography.font(fontSize: 12.5, color: Colors.white),
+                      ),
                       behavior: SnackBarBehavior.floating,
-                      duration: Duration(seconds: 2),
+                      duration: const Duration(seconds: 2),
                     ),
                   );
                 }
@@ -582,38 +608,24 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
             child: Container(
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: isSticky
-                    ? (isDark
-                        ? AppColors.gold.withValues(alpha: 0.22)
-                        : AppColors.gold.withValues(alpha: 0.15))
-                    : (isDark ? AppColors.darkSurface : AppColors.lightInputFill),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isSticky
-                      ? AppColors.gold.withValues(alpha: 0.7)
-                      : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                ),
-              ),
+              decoration: _pillDecoration(dark, primary, active: isSticky),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     isSticky ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                    size: 15,
-                    color: isSticky
-                        ? (isDark ? AppColors.goldLight : AppColors.goldDark)
-                        : Colors.grey,
+                    size: 14.5,
+                    color: isSticky ? primary : (dark ? Colors.white54 : Colors.black45),
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    isSticky ? 'الشريط العلوي: مثبت 📌' : 'تثبيت بالشريط 📌',
-                    style: TextStyle(
+                    isSticky ? 'الشريط مثبّت' : 'تثبيت بالشريط',
+                    style: AppTypography.font(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w700,
                       color: isSticky
-                          ? (isDark ? AppColors.goldLight : AppColors.goldDark)
-                          : (isDark ? Colors.white60 : Colors.black54),
+                          ? (dark ? Colors.white : primary)
+                          : (dark ? Colors.white70 : Colors.black54),
                     ),
                   ),
                 ],
@@ -625,21 +637,25 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _iqamaSettingsPill(BuildContext context) {
+  Widget _iqamaSettingsPill(BuildContext context, bool dark, Color primary) {
     final service = AdhanService.instance;
 
     return PopupMenuButton<String>(
-      tooltip: 'تخصيص مدة الإقامة لكل صلاة',
+      tooltip: 'تخصيص مدة الإقامة',
       position: PopupMenuPosition.under,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      color: isDark ? AppColors.darkCard : AppColors.lightCard,
+      color: MihrabGlass.cardFill(context),
       itemBuilder: (ctx) => [
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           enabled: false,
           height: 32,
           child: Text(
             'مدة الإقامة بعد الأذان',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
+            style: AppTypography.font(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: dark ? Colors.white60 : Colors.black54,
+            ),
           ),
         ),
         for (final p in ['الفجر', 'الظهر', 'العصر', 'المغرب', 'العشاء'])
@@ -649,81 +665,103 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(p, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(p, style: AppTypography.font(fontSize: 13, fontWeight: FontWeight.w600)),
                 Text(
                   '${service.getIqamaMinutes(p)} دقيقة',
-                  style: TextStyle(
+                  style: AppTypography.font(
                     fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.goldDark,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
                   ),
                 ),
               ],
             ),
           ),
       ],
-      onSelected: (prayer) => _showIqamaDurationPicker(context, prayer),
+      onSelected: (prayer) => _showIqamaDurationPicker(context, prayer, dark, primary),
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          ),
-        ),
+        decoration: _pillDecoration(dark, primary),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.timelapse_rounded,
-              size: 15,
-              color: isDark ? AppColors.goldLight : AppColors.goldDark,
-            ),
+            Icon(Icons.timelapse_rounded, size: 14.5, color: primary),
             const SizedBox(width: 5),
-            const Text(
+            Text(
               'أوقات الإقامة',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              style: AppTypography.font(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: dark ? Colors.white : AppColors.lightTextPrimary,
+              ),
             ),
             const SizedBox(width: 2),
-            const Icon(Icons.expand_more_rounded, size: 16, color: Colors.grey),
+            Icon(Icons.expand_more_rounded, size: 15, color: primary),
           ],
         ),
       ),
     );
   }
 
-  void _showIqamaDurationPicker(BuildContext context, String prayer) {
+  void _showIqamaDurationPicker(BuildContext context, String prayer, bool dark, Color primary) {
     final service = AdhanService.instance;
     final currentMin = service.getIqamaMinutes(prayer);
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
       builder: (ctx) {
         int selected = currentMin;
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-              title: Text('مدة إقامة صلاة $prayer',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              content: Column(
+            final isDarkSheet = dark || Theme.of(ctx).brightness == Brightness.dark;
+            final textSecondary =
+                isDarkSheet ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+            return MihrabGlassSheetContainer(
+              title: 'مدة إقامة صلاة $prayer',
+              icon: Icons.timer_outlined,
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('حدد الدقائق بين الأذان والإقامة:', style: TextStyle(fontSize: 13)),
+                  Text(
+                    'حدد الدقائق بين الأذان والإقامة:',
+                    style: AppTypography.font(fontSize: 13, color: textSecondary),
+                  ),
                   const SizedBox(height: 14),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [5, 10, 15, 20, 25, 30].map((m) {
                       final isSel = selected == m;
-                      return ChoiceChip(
-                        label: Text('$m دقيقة'),
-                        selected: isSel,
-                        selectedColor: Theme.of(context).primaryColor,
-                        onSelected: (_) => setDialogState(() => selected = m),
+                      return Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(13),
+                          onTap: () => setDialogState(() => selected = m),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: MihrabGlass.cardFill(ctx, highlighted: isSel),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: MihrabGlass.glowingBorder(ctx, highlighted: isSel),
+                                width: isSel ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Text(
+                              '$m دقيقة',
+                              style: AppTypography.font(
+                                fontSize: 12.8,
+                                fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
+                                color: isSel
+                                    ? (isDarkSheet ? Colors.white : primary)
+                                    : textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
                       );
                     }).toList(),
                   ),
@@ -732,14 +770,35 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('إلغاء'),
+                  child: Text(
+                    'إلغاء',
+                    style: AppTypography.font(
+                      fontSize: 13.2,
+                      fontWeight: FontWeight.w700,
+                      color: textSecondary,
+                    ),
+                  ),
                 ),
                 ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                  ),
                   onPressed: () async {
                     await service.setIqamaMinutes(prayer, selected);
                     if (ctx.mounted) Navigator.of(ctx).pop();
                   },
-                  child: const Text('حفظ'),
+                  child: Text(
+                    'حفظ',
+                    style: AppTypography.font(
+                      fontSize: 13.2,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ],
             );
@@ -749,20 +808,27 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
     );
   }
 
-  Widget _volumePill(BuildContext context) {
+  Widget _volumePill(BuildContext context, bool dark, Color primary) {
     final service = AdhanService.instance;
+    final muted = service.volume == 0.0;
 
     return PopupMenuButton<double>(
       tooltip: 'مستوى صوت الأذان',
       position: PopupMenuPosition.under,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      color: isDark ? AppColors.darkCard : AppColors.lightCard,
+      color: MihrabGlass.cardFill(context),
       itemBuilder: (ctx) => [
-        const PopupMenuItem<double>(
+        PopupMenuItem<double>(
           enabled: false,
           height: 30,
-          child: Text('مستوى صوت الأذان',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.grey)),
+          child: Text(
+            'مستوى الصوت',
+            style: AppTypography.font(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: dark ? Colors.white60 : Colors.black54,
+            ),
+          ),
         ),
         for (final v in [1.0, 0.8, 0.5, 0.3, 0.0])
           PopupMenuItem<double>(
@@ -773,10 +839,13 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                 SizedBox(
                   width: 20,
                   child: (service.volume - v).abs() < 0.05
-                      ? Icon(Icons.check_rounded, size: 16, color: AppColors.goldDark)
+                      ? Icon(Icons.check_rounded, size: 16, color: primary)
                       : null,
                 ),
-                Text(v == 0.0 ? 'كتم (إسكات الأذان 🔇)' : '${(v * 100).toInt()}%'),
+                Text(
+                  v == 0.0 ? 'كتم الصوت' : '${(v * 100).toInt()}%',
+                  style: AppTypography.font(fontSize: 13),
+                ),
               ],
             ),
           ),
@@ -785,41 +854,33 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          ),
-        ),
+        decoration: _pillDecoration(dark, primary),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              service.volume == 0.0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              size: 15,
-              color: service.volume == 0.0
-                  ? Colors.redAccent
-                  : (isDark ? AppColors.goldLight : AppColors.goldDark),
+              muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              size: 14.5,
+              color: muted ? (dark ? Colors.white54 : Colors.black45) : primary,
             ),
             const SizedBox(width: 5),
             Text(
-              service.volume == 0.0 ? 'صامت 🔇' : '${(service.volume * 100).toInt()}%',
-              style: TextStyle(
+              muted ? 'كتم' : '${(service.volume * 100).toInt()}%',
+              style: AppTypography.font(
                 fontSize: 11.5,
-                fontWeight: FontWeight.bold,
-                color: service.volume == 0.0 ? Colors.redAccent : null,
+                fontWeight: FontWeight.w700,
+                color: dark ? Colors.white : AppColors.lightTextPrimary,
               ),
             ),
             const SizedBox(width: 2),
-            const Icon(Icons.expand_more_rounded, size: 16, color: Colors.grey),
+            Icon(Icons.expand_more_rounded, size: 15, color: primary),
           ],
         ),
       ),
     );
   }
 
-  Widget _progressLine() {
+  Widget _progressLine(Color primary) {
     final service = AdhanService.instance;
 
     return ValueListenableBuilder<AdhanSound?>(
@@ -840,7 +901,7 @@ class _AdhanAudioCardState extends State<AdhanAudioCard> {
                   value: progress,
                   minHeight: 2.5,
                   backgroundColor: Colors.transparent,
-                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.gold),
+                  valueColor: AlwaysStoppedAnimation<Color>(primary),
                 );
               },
             );

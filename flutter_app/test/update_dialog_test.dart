@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/services/app_update_service.dart';
 import 'package:flutter_app/widgets/update_dialog.dart';
 
@@ -38,6 +39,8 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       locale: const Locale('ar'),
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: Directionality(textDirection: TextDirection.rtl, child: child!),
@@ -72,8 +75,10 @@ void main() {
       await pumpDialog(tester, entry.value, textScale: 1.3);
 
       expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('updateGlassDialog')), findsOneWidget);
       expect(find.text('تحديث جديد متاح لمحراب'), findsOneWidget);
       expect(find.text('تحديث الآن'), findsOneWidget);
+      expect(find.text('لاحقاً'), findsNothing);
     });
 
     testWidgets('ينزّل: تقدم بلا أزرار إيقاف أو إلغاء (${entry.key})', (tester) async {
@@ -107,6 +112,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('تحديث محراب جاهز للتثبيت'), findsOneWidget);
       expect(find.byIcon(Icons.rocket_launch_rounded), findsOneWidget);
+      expect(find.text('لاحقاً'), findsNothing);
+      expect(find.textContaining('🚀'), findsNothing);
+      expect(find.textContaining('🕌'), findsNothing);
     });
 
     testWidgets('تعذّر البدء: الرسالة وزر إعادة المحاولة (${entry.key})', (tester) async {
@@ -144,11 +152,41 @@ void main() {
       });
     }
 
-    testWidgets('رقم الإصدار الجديد والحالي في الرأس', (tester) async {
-      put(SilentUpdateState.updateAvailable);
-      await pumpDialog(tester, const Size(360, 700), override: notesInfo(realisticNotes));
+    testWidgets('رقم الإصدار الجديد والحالي في الرأس وبلا زر «لاحقاً» وبلا إغلاق خارجي', (tester) async {
+      put(SilentUpdateState.readyToInstall, progress: 1);
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () => UpdateDialog.show(ctx, notesInfo(realisticNotes), service),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
       expect(find.text('الإصدار v1.0.20'), findsOneWidget);
-      expect(find.text('أنت الآن على v1.0.9'), findsOneWidget);
+      expect(find.text('الحالي v1.0.9'), findsOneWidget);
+      expect(find.text('لاحقاً'), findsNothing);
+
+      // النقر خارج النافذة لا يغلقها (إلزامية التثبيت)
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('updateGlassDialog')), findsOneWidget);
+
+      // PopScope يمنع الإغلاق بزر الرجوع أثناء الجاهزية للتثبيت
+      final popScope = tester.widget<PopScope>(find.byType(PopScope).last);
+      expect(popScope.canPop, isFalse);
     });
 
     testWidgets('الإصدارات السابقة مطوية، وتُفتح بنقرة', (tester) async {
@@ -203,7 +241,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
-        theme: ThemeData(brightness: Brightness.dark),
+        theme: AppTheme.darkTheme,
         home: Scaffold(body: UpdateDialog(info: notesInfo(realisticNotes), service: service)),
       ));
       await tester.pump(const Duration(milliseconds: 50));
@@ -270,7 +308,7 @@ void main() {
         key: key,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamily: 'Tajawal', brightness: dark ? Brightness.dark : Brightness.light),
+          theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
           home: Scaffold(
             backgroundColor: Colors.black54,
             body: UpdateDialog(info: shotInfo, service: service),

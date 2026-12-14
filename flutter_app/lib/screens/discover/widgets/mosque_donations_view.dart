@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,16 +9,217 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../models/models.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
 import '../../../presentation/widgets/unified_badge.dart';
 import '../../../services/data_service.dart';
 import '../../../services/sync/discover_search.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// Mosque Electronic Donations View: Allows worshippers to browse mosques,
-/// view Sham Cash barcodes, copy account numbers, and donate seamlessly.
+/// هيدر صفحة التبرع الإلكتروني (العنوان + الوصف + أيقونة وحقل البحث القابل للطي):
+/// قابل للاستخدام فوق القبة المسطحة الثابتة في [DiscoverScreen] أو داخل [MosqueDonationsView] المستقل.
+class MosqueDonationsHeader extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool isOpen;
+  final String query;
+  final bool searching;
+  final bool searchFailed;
+  final VoidCallback onToggleSearch;
+  final VoidCallback onClearSearch;
+  final VoidCallback onCollapseSearch;
+
+  const MosqueDonationsHeader({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.isOpen,
+    required this.query,
+    required this.searching,
+    required this.searchFailed,
+    required this.onToggleSearch,
+    required this.onClearSearch,
+    required this.onCollapseSearch,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primaryColor = theme.colorScheme.primary;
+    final showSearchBox = isOpen || query.isNotEmpty;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            TapRegion(
+              groupId: 'donationSearchGroup',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('donationSearchToggle'),
+                  onTap: onToggleSearch,
+                  borderRadius: BorderRadius.circular(14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: showSearchBox
+                          ? primaryColor.withValues(alpha: isDark ? 0.26 : 0.16)
+                          : MihrabGlass.cardFill(context),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: MihrabGlass.glowingBorder(
+                          context,
+                          highlighted: showSearchBox,
+                        ),
+                        width: 1.25,
+                      ),
+                    ),
+                    child: Icon(Icons.search_rounded, size: 20, color: primaryColor),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'التبرع الإلكتروني ودعم بيوت الله',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.font(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.lightTextPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'يمكنكم التبرع بسهولة عبر مسح باركود (شام كاش) أو نسخ أرقام الحسابات المعتمدة مباشرة لكل مسجد.',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.font(
+            fontSize: 12.5,
+            height: 1.45,
+            color: isDark ? Colors.white.withValues(alpha: 0.78) : AppColors.lightTextSecondary,
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: showSearchBox
+              ? TapRegion(
+                  groupId: 'donationSearchGroup',
+                  onTapOutside: (_) => onCollapseSearch(),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          key: const ValueKey('donationSearchField'),
+                          controller: controller,
+                          focusNode: focusNode,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'ابحث باسم المسجد أو المدينة للتبرع...',
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 20,
+                              color: primaryColor,
+                            ),
+                            suffixIcon: query.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded, size: 18),
+                                    tooltip: 'مسح البحث',
+                                    onPressed: onClearSearch,
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: MihrabGlass.cardFill(context),
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(
+                                color: MihrabGlass.glowingBorder(context),
+                                width: 1.2,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(
+                                color: MihrabGlass.glowingBorder(context),
+                                width: 1.2,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(color: primaryColor, width: 1.6),
+                            ),
+                          ),
+                        ),
+                        if (searching)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: LinearProgressIndicator(minHeight: 2),
+                          )
+                        else if (searchFailed)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'تعذّر البحث في السحابة الآن؛ تُعرض النتائج المتاحة على جهازك.',
+                              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+/// شاشة التبرع الإلكتروني للمساجد:
+/// - تدرّج علوي مدمج في ظهر الشاشة مباشرة (بلا كرت تعريفي ضخم)
+/// - العنوان والوصف وأيقونة البحث التي تفتح شريط البحث عند النقر وتطويه عند النقر خارجه وهو فارغ
+/// - عند تضمينها تحت القبة الثابتة في [DiscoverScreen] يُمرَّر [showHeader] = false و[externalSearchQuery].
 class MosqueDonationsView extends StatefulWidget {
   final bool isDark;
 
-  const MosqueDonationsView({super.key, this.isDark = false});
+  /// شريط القبة المسطحة اختياري عند العرض المستقل.
+  final Widget? domeTabs;
+
+  /// مسافة سفلية إضافية على الهاتف كي لا يغطّي الشريط السفلي العائم آخر كرت.
+  final double bottomPadding;
+
+  /// إظهار الهيدر العلوي داخل هذه الويدجت (يُعطَّل عند وضعه فوق القبة الثابتة في شاشة الفعاليات).
+  final bool showHeader;
+
+  /// نص بحث خارجي يُستخدم عند تعطيل [showHeader].
+  final String? externalSearchQuery;
+
+  const MosqueDonationsView({
+    super.key,
+    this.isDark = false,
+    this.domeTabs,
+    this.bottomPadding = 24,
+    this.showHeader = true,
+    this.externalSearchQuery,
+  });
 
   @override
   State<MosqueDonationsView> createState() => _MosqueDonationsViewState();
@@ -25,10 +227,10 @@ class MosqueDonationsView extends StatefulWidget {
 
 class _MosqueDonationsViewState extends State<MosqueDonationsView> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  bool _searchOpen = false;
   String _searchQuery = '';
 
-  /// بالمزامنة بالنطاق لا يحمل الجهاز إلا مساجده، فيسأل الخادم عمّا يكتبه المتبرع
-  /// (الفلترة على ما في الجهاز تبقى فورية، وطلب الخادم بعد توقف الكتابة قليلاً).
   Timer? _searchDebounce;
   bool _searching = false;
   bool _searchFailed = false;
@@ -46,8 +248,30 @@ class _MosqueDonationsViewState extends State<MosqueDonationsView> {
     _searchDebounce?.cancel();
     _searchCtrl.removeListener(_onSearchChanged);
     _searchCtrl.dispose();
+    _searchFocus.dispose();
     scheduleMicrotask(_data.clearDiscoverSearch);
     super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen && _searchCtrl.text.trim().isEmpty) {
+        _searchFocus.unfocus();
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _collapseSearchIfEmpty() {
+    if (_searchOpen && _searchCtrl.text.trim().isEmpty) {
+      _searchFocus.unfocus();
+      setState(() => _searchOpen = false);
+    }
   }
 
   void _onSearchChanged() {
@@ -86,8 +310,8 @@ class _MosqueDonationsViewState extends State<MosqueDonationsView> {
     HapticFeedback.mediumImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم نسخ $label إلى الحافظة بنجاح: $text ✨'),
-        backgroundColor: Theme.of(context).primaryColor,
+        content: Text('تم نسخ $label إلى الحافظة بنجاح: $text'),
+        backgroundColor: Theme.of(context).colorScheme.primary,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -122,25 +346,41 @@ class _MosqueDonationsViewState extends State<MosqueDonationsView> {
         width: size,
         height: size,
         fit: BoxFit.contain,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return SizedBox(
+            width: size,
+            height: size,
+            child: const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        },
         errorBuilder: (_, __, ___) => const Center(
           child: Icon(Icons.broken_image_rounded, color: Colors.grey),
         ),
       );
     }
-    try {
-      final file = File(imgUrl);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => const Center(
-            child: Icon(Icons.broken_image_rounded, color: Colors.grey),
-          ),
-        );
-      }
-    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        final file = File(imgUrl);
+        if (file.existsSync()) {
+          return Image.file(
+            file,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Center(
+              child: Icon(Icons.broken_image_rounded, color: Colors.grey),
+            ),
+          );
+        }
+      } catch (_) {}
+    }
     return null;
   }
 
@@ -148,425 +388,452 @@ class _MosqueDonationsViewState extends State<MosqueDonationsView> {
     if (mosque.donationImageUrl == null || mosque.donationImageUrl!.trim().isEmpty) {
       return;
     }
-    final primary = Theme.of(context).primaryColor;
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: widget.isDark ? AppColors.darkCard : Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+        return MihrabGlassSheetContainer(
+          title: 'باركود التبرع الإلكتروني',
+          icon: Icons.qr_code_2_rounded,
+          body: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'باركود التبرع الإلكتروني',
-                          style: AppTypography.titleBold(context, fontSize: 16),
-                        ),
-                        Text(
-                          mosque.name,
-                          style: TextStyle(fontSize: 12, color: primary, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Barcode Container
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.4), width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+              Text(
+                mosque.name,
+                textAlign: TextAlign.center,
+                style: AppTypography.font(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: primary,
                 ),
-                child: _buildSafeBarcode(mosque, 230) ?? const SizedBox.shrink(),
               ),
-              const SizedBox(height: 18),
-
-              if (mosque.donationAccountNumber != null && mosque.donationAccountNumber!.isNotEmpty) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              const SizedBox(height: 14),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: widget.isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: primary.withValues(alpha: 0.40),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: _buildSafeBarcode(mosque, 220) ?? const SizedBox.shrink(),
+                ),
+              ),
+              if (mosque.donationAccountNumber != null &&
+                  mosque.donationAccountNumber!.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: isDark ? 0.14 : 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: primary.withValues(alpha: 0.30)),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        mosque.donationAccountNumber!,
-                        style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 15),
+                      Expanded(
+                        child: Text(
+                          mosque.donationAccountNumber!,
+                          style: AppTypography.font(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14.5,
+                            color: textPrimary,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       IconButton(
-                        icon: Icon(Icons.copy_rounded, size: 20, color: primary),
-                        onPressed: () => _copyToClipboard(context, mosque.donationAccountNumber!, 'رقم الحساب'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'نسخ رقم الحساب',
+                        icon: Icon(Icons.copy_rounded, size: 19, color: primary),
+                        onPressed: () => _copyToClipboard(
+                          context,
+                          mosque.donationAccountNumber!,
+                          'رقم الحساب',
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
               ],
-
-              // Actions
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: primary, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 12)),
-                  icon: const Icon(Icons.share_rounded, size: 18),
-                  label: const Text('مشاركة بطاقة التبرع', style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () {
-                    final shareText = '''
+            ],
+          ),
+          actions: [
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              ),
+              icon: const Icon(Icons.share_rounded, size: 17),
+              label: Text(
+                'مشاركة بطاقة التبرع',
+                style: AppTypography.font(
+                  fontSize: 13.2,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              onPressed: () {
+                final shareText = '''
 تبرع لمسجد ${mosque.name}:
 اسم الحساب: ${mosque.donationAccountName ?? mosque.name}
 رقم الحساب / شام كاش: ${mosque.donationAccountNumber ?? "غير محدد"}
 الوصف: ${mosque.donationDescription ?? "صدقة جارية وبناء لبيوت الله"}
 — تم النشر عبر منصة محراب
 '''.trim();
-                    Share.share(shareText);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                Share.share(shareText);
+              },
+            ),
+          ],
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    // قائمة التبرعات عامة: لا تُعرض المجمعات النسائية لزائر أو مستخدم من فرع الرجال
     final mosques = data.getVisibleMosques();
-    final isDark = widget.isDark;
-    final primaryColor = Theme.of(context).primaryColor;
-    final dividerColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primaryColor = theme.colorScheme.primary;
+    final dividerColor = primaryColor.withValues(alpha: isDark ? 0.28 : 0.20);
 
-    // مطابقة تتسامح مع الاختلاف في (ة/ه، أ/ا، ى/ي) والتشكيل
+    final activeQuery = widget.showHeader ? _searchQuery : (widget.externalSearchQuery ?? '');
     final filteredMosques = mosques.where((m) {
-      if (_searchQuery.isEmpty) return true;
-      return DiscoverSearch.matchesMosque(m, _searchQuery);
+      if (activeQuery.isEmpty) return true;
+      return DiscoverSearch.matchesMosque(m, activeQuery);
     }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Sham Cash Info Banner
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [primaryColor, primaryColor.withValues(alpha: 0.85)],
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
+        if (widget.showHeader)
+          // ── الهيدر المتدرّج المدمج في ظهر الشاشة مباشرة (بلا كرت منفصل) ──
+          Container(
+            decoration: MihrabGlass.pageTopGradient(context),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: MosqueDonationsHeader(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              isOpen: _searchOpen,
+              query: _searchQuery,
+              searching: _searching,
+              searchFailed: _searchFailed,
+              onToggleSearch: _toggleSearch,
+              onClearSearch: () {
+                _searchCtrl.clear();
+                _collapseSearchIfEmpty();
+              },
+              onCollapseSearch: _collapseSearchIfEmpty,
             ),
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: [
-              BoxShadow(
-                color: primaryColor.withValues(alpha: 0.25),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(
-                  color: Colors.white24,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.volunteer_activism_rounded, color: Colors.white, size: 28),
-              ),
-              const SizedBox(width: 14),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'التبرع الإلكتروني ودعم بيوت الله',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'يمكنكم التبرع بسهولة عبر مسح باركود (شام كاش) أو نسخ أرقام الحسابات المعتمدة مباشرة لكل مسجد.',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
 
-        // Search Box
-        TextField(
-          controller: _searchCtrl,
-          decoration: InputDecoration(
-            hintText: 'ابحث باسم المسجد أو المدينة للتبرع...',
-            prefixIcon: Icon(Icons.search, color: primaryColor),
-            suffixIcon: _searchQuery.isNotEmpty
-                ? IconButton(icon: const Icon(Icons.clear), onPressed: () => _searchCtrl.clear())
-                : null,
-            filled: true,
-            fillColor: isDark ? AppColors.darkCard : AppColors.lightCard,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: dividerColor)),
-          ),
-        ),
-        if (_searching)
-          const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: LinearProgressIndicator(minHeight: 2),
-          )
-        else if (_searchFailed)
+        if (widget.domeTabs != null) ...[
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'تعذّر البحث في السحابة الآن؛ تُعرض النتائج المتاحة على جهازك.',
-              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: widget.domeTabs!,
           ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 12),
+        ],
 
-        // Mosques Donation Cards List
-        if (filteredMosques.isEmpty)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                _searchQuery.isEmpty
-                    ? 'اكتب اسم المسجد أو مدينته في خانة البحث ليظهر هنا'
-                    : 'لا توجد مساجد تطابق «$_searchQuery»',
-                textAlign: TextAlign.center,
-                style: AppTypography.verveSubtitle(context),
-              ),
-            ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredMosques.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 14),
-            itemBuilder: (context, idx) {
-              final mosque = filteredMosques[idx];
-              final hasActive = mosque.hasActiveDonation;
-
-              return Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: hasActive
-                        ? primaryColor.withValues(alpha: 0.35)
-                        : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                    width: hasActive ? 1.5 : 1.0,
+        // ── قائمة كروت المساجد (نفس الترتيب السابق بروح الكرت الزجاجي المضيء الجديد) ──
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, widget.bottomPadding),
+          child: filteredMosques.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      activeQuery.isEmpty
+                          ? 'اكتب اسم المسجد أو مدينته في خانة البحث ليظهر هنا'
+                          : 'لا توجد مساجد تطابق «$activeQuery»',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.verveSubtitle(context),
+                    ),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Header
-                    Row(
+                )
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: MihrabResponsiveGrid(
+                      maxColumns: 2,
+                      twoColAt: 740,
+                      horizontalGap: 14,
+                      verticalGap: 12,
                       children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: primaryColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(Icons.mosque_rounded, color: primaryColor, size: 24),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                mosque.name,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${mosque.city} • ${mosque.address ?? "العنوان"}',
-                                style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.black54),
-                              ),
-                            ],
-                          ),
-                        ),
-                        UnifiedBadge(
-                          label: hasActive ? 'التبرع متاح ✨' : 'بانتظار التفعيل',
-                          backgroundColor: hasActive
-                              ? primaryColor.withValues(alpha: 0.15)
-                              : (isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9)),
-                          textColor: hasActive ? primaryColor : Colors.grey,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
+                        for (final mosque in filteredMosques)
+                          Builder(
+                            builder: (context) {
+                              final hasActive = mosque.hasActiveDonation;
+                              final hasBarcodeImage =
+                                  mosque.donationImageUrl != null &&
+                                  mosque.donationImageUrl!.trim().isNotEmpty;
 
-                    if (hasActive) ...[
-                      // Donation Details Box
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: dividerColor),
-                        ),
-                        child: Row(
-                          children: [
-                            // Barcode Preview / Tap to Zoom (Shown ONLY if an image was uploaded)
-                            if (mosque.donationImageUrl != null && mosque.donationImageUrl!.trim().isNotEmpty) ...[
-                              InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => _showFullScreenBarcode(context, mosque),
-                                child: Stack(
-                                  alignment: Alignment.center,
+                              return MihrabGlassCard(
+                      padding: const EdgeInsets.all(16),
+                      borderRadius: 20,
+                      highlighted: hasActive,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // الرأس
+                          Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: primaryColor.withValues(alpha: isDark ? 0.20 : 0.12),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: primaryColor.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Icon(Icons.mosque_rounded, color: primaryColor, size: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Container(
-                                      width: 76,
-                                      height: 76,
-                                      padding: const EdgeInsets.all(6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: primaryColor.withValues(alpha: 0.3)),
+                                    Text(
+                                      mosque.name,
+                                      style: AppTypography.font(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15.5,
+                                        color: isDark ? Colors.white : AppColors.lightTextPrimary,
                                       ),
-                                      child: _buildSafeBarcode(mosque, 64) ?? const SizedBox.shrink(),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black45,
-                                        shape: BoxShape.circle,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${mosque.city} • ${mosque.address ?? "العنوان"}',
+                                      style: AppTypography.font(
+                                        fontSize: 12,
+                                        color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
                                       ),
-                                      child: const Icon(Icons.fullscreen, color: Colors.white, size: 18),
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 14),
+                              UnifiedBadge(
+                                label: hasActive ? 'التبرع متاح' : 'بانتظار التفعيل',
+                                backgroundColor: hasActive
+                                    ? const Color(0xFF10B981).withValues(alpha: isDark ? 0.24 : 0.14)
+                                    : (isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.06)),
+                                textColor: hasActive
+                                    ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857))
+                                    : (isDark ? Colors.white60 : Colors.black54),
+                              ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
 
-                            // Account Info
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          if (hasActive) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.black.withValues(alpha: 0.18)
+                                    : Colors.white.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: dividerColor),
+                              ),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    mosque.donationAccountName ?? 'حساب التبرعات المعتمد',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  if (mosque.donationAccountNumber != null && mosque.donationAccountNumber!.isNotEmpty)
-                                    Row(
+                                  if (hasBarcodeImage) ...[
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: () => _showFullScreenBarcode(context, mosque),
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                          Container(
+                                            width: 74,
+                                            height: 74,
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: primaryColor.withValues(alpha: 0.4),
+                                              ),
+                                            ),
+                                            child: _buildSafeBarcode(mosque, 62) ?? const SizedBox.shrink(),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.black45,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.fullscreen_rounded,
+                                              color: Colors.white,
+                                              size: 17,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          mosque.donationAccountNumber!,
-                                          style: TextStyle(
-                                            fontFamily: 'monospace',
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                            color: primaryColor,
+                                          mosque.donationAccountName ?? 'حساب التبرعات المعتمد',
+                                          style: AppTypography.font(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            color: isDark ? Colors.white : AppColors.lightTextPrimary,
                                           ),
                                         ),
-                                        const SizedBox(width: 6),
-                                        InkWell(
-                                          onTap: () => _copyToClipboard(context, mosque.donationAccountNumber!, 'رقم الحساب'),
-                                          child: Icon(Icons.copy_rounded, size: 15, color: primaryColor),
-                                        ),
+                                        const SizedBox(height: 4),
+                                        if (mosque.donationAccountNumber != null &&
+                                            mosque.donationAccountNumber!.isNotEmpty)
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  mosque.donationAccountNumber!,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontFamily: 'monospace',
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 13,
+                                                    color: primaryColor,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              InkWell(
+                                                onTap: () => _copyToClipboard(
+                                                  context,
+                                                  mosque.donationAccountNumber!,
+                                                  'رقم الحساب',
+                                                ),
+                                                child: Icon(
+                                                  Icons.copy_rounded,
+                                                  size: 15,
+                                                  color: primaryColor,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        if (mosque.donationDescription != null &&
+                                            mosque.donationDescription!.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            mosque.donationDescription!,
+                                            style: AppTypography.font(
+                                              fontSize: 11.5,
+                                              color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
+                                            ),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
                                       ],
                                     ),
-                                  if (mosque.donationDescription != null && mosque.donationDescription!.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      mosque.donationDescription!,
-                                      style: TextStyle(fontSize: 11.5, color: isDark ? Colors.white60 : Colors.black54),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
+                                  ),
                                 ],
                               ),
                             ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                if (hasBarcodeImage) ...[
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        side: BorderSide(color: primaryColor),
+                                        shape: const StadiumBorder(),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                      ),
+                                      icon: Icon(
+                                        Icons.qr_code_scanner_rounded,
+                                        size: 16,
+                                        color: primaryColor,
+                                      ),
+                                      label: Text(
+                                        'تكبير الباركود',
+                                        style: AppTypography.font(
+                                          color: primaryColor,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      onPressed: () => _showFullScreenBarcode(context, mosque),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: primaryColor,
+                                      foregroundColor: Colors.white,
+                                      shape: const StadiumBorder(),
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                    ),
+                                    icon: const Icon(Icons.copy_all_rounded, size: 16),
+                                    label: Text(
+                                      'نسخ الحساب',
+                                      style: AppTypography.font(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      if (mosque.donationAccountNumber != null &&
+                                          mosque.donationAccountNumber!.isNotEmpty) {
+                                        _copyToClipboard(
+                                          context,
+                                          mosque.donationAccountNumber!,
+                                          'رقم الحساب',
+                                        );
+                                      } else {
+                                        _copyToClipboard(context, mosque.name, 'اسم المسجد');
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ] else ...[
+                            Text(
+                              'لم تقم إدارة هذا المسجد بإدراج باركود التبرع الإلكتروني حتى الآن.',
+                              style: AppTypography.font(
+                                fontSize: 12,
+                                color: isDark ? Colors.white60 : AppColors.lightTextSecondary,
+                              ),
+                            ),
                           ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Actions Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(side: BorderSide(color: primaryColor), shape: const StadiumBorder()),
-                              icon: Icon(Icons.qr_code_scanner_rounded, size: 16, color: primaryColor),
-                              label: Text('تكبير الباركود', style: TextStyle(color: primaryColor, fontSize: 12)),
-                              onPressed: () => _showFullScreenBarcode(context, mosque),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(backgroundColor: primaryColor, foregroundColor: Colors.white, shape: const StadiumBorder()),
-                              icon: const Icon(Icons.copy_all_rounded, size: 16),
-                              label: const Text('نسخ الحساب', style: TextStyle(fontSize: 12)),
-                              onPressed: () {
-                                if (mosque.donationAccountNumber != null && mosque.donationAccountNumber!.isNotEmpty) {
-                                  _copyToClipboard(context, mosque.donationAccountNumber!, 'رقم الحساب');
-                                } else {
-                                  _copyToClipboard(context, mosque.name, 'اسم المسجد');
-                                }
-                              },
-                            ),
-                          ),
                         ],
                       ),
-                    ] else ...[
-                      // Inactive Donation Notice
-                      Text(
-                        'لم تقم إدارة هذا المسجد بإدراج باركود التبرع الإلكتروني حتى الآن.',
-                        style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.black54),
-                      ),
-                    ],
-                  ],
+                    );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-              );
-            },
-          ),
+        ),
       ],
     );
   }

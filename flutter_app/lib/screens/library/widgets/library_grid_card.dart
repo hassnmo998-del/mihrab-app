@@ -196,17 +196,21 @@ class LibraryGridCard extends StatelessWidget {
                               SizedBox(
                                 height: metrics.metaBox,
                                 child: started
-                                    ? _buildProgress(progress, secondary)
-                                    : Text(
-                                        '${book.totalPages} صفحة',
-                                        style: AppTypography.font(
-                                          fontSize: LibraryShelfMetrics.metaSize,
-                                          height: 1.5,
-                                          color: secondary.withValues(alpha: 0.8),
+                                    ? _buildProgress(context, progress, secondary)
+                                    : Center(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            _bookPagesAndChapters(book),
+                                            style: AppTypography.font(
+                                              fontSize: LibraryShelfMetrics.metaSize,
+                                              height: 1.5,
+                                              color: secondary.withValues(alpha: 0.85),
+                                            ),
+                                            maxLines: 1,
+                                            textAlign: TextAlign.center,
+                                          ),
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
                                       ),
                               ),
                             ],
@@ -266,7 +270,22 @@ class LibraryGridCard extends StatelessWidget {
     );
   }
 
-  Widget _buildProgress(double progress, Color secondary) {
+  static String _bookPagesAndChapters(LibraryBook book) {
+    final pages = _arabicUnit(book.totalPages, 'صفحة', 'صفحتان', 'صفحات');
+    if (book.chaptersCount <= 0) return pages;
+    final chapters = _arabicUnit(book.chaptersCount, 'فصل', 'فصلان', 'فصول');
+    return '$pages • $chapters';
+  }
+
+  static String _arabicUnit(int n, String single, String dual, String plural) {
+    if (n == 1) return '1 $single';
+    if (n == 2) return dual;
+    if (n >= 3 && n <= 10) return '$n $plural';
+    return '$n $single';
+  }
+
+  Widget _buildProgress(BuildContext context, double progress, Color secondary) {
+    final primary = Theme.of(context).colorScheme.primary;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -279,7 +298,7 @@ class LibraryGridCard extends StatelessWidget {
                 value: progress,
                 minHeight: 3,
                 backgroundColor: isDark ? Colors.white12 : Colors.black12,
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.goldDark),
+                valueColor: AlwaysStoppedAnimation<Color>(primary),
               ),
             ),
           ),
@@ -291,7 +310,7 @@ class LibraryGridCard extends StatelessWidget {
             fontSize: LibraryShelfMetrics.metaSize,
             height: 1.5,
             fontWeight: FontWeight.bold,
-            color: AppColors.goldDark,
+            color: primary,
           ),
         ),
       ],

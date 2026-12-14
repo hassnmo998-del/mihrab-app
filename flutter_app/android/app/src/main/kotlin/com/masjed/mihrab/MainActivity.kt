@@ -3,6 +3,7 @@ package com.masjed.mihrab
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -166,6 +167,13 @@ class MainActivity : AudioServiceActivity() {
             methodChannel.invokeMethod(pendingAction!!, null)
             pendingAction = null
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (AdhanSilenceKeys.handleActivityKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

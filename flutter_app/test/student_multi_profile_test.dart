@@ -249,11 +249,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify title with count, and student names are rendered
-      expect(find.text('أبنائي في الحلقات (2)'), findsOneWidget);
+      // Verify student names are rendered in compact glass pills
       expect(find.text('أحمد'), findsOneWidget);
       expect(find.text('عمر'), findsOneWidget);
-      expect(find.text('المعروض'), findsOneWidget); // For active student s1
 
       // Tap on the inactive student (عمر)
       await tester.tap(find.text('عمر'));

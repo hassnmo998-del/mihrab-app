@@ -205,7 +205,8 @@ void main() {
         expect(find.text('الأجهزة التي عليها التطبيق'), findsNothing);
         expect(find.text(longName), findsOneWidget);
         expect(find.textContaining('المساجد المسجلة في المنصة'), findsOneWidget);
-        expect(find.text('REG-ABCD2345'), findsOneWidget);
+        // الكود المستهلك للتسجيل أُزيل من بطاقة الجامع للإبقاء على الكود اللازم وحده
+        expect(find.text('REG-ABCD2345'), findsNothing);
         expect(find.text('سُجّل في 2026-09-15'), findsOneWidget);
         expect(find.text('حذف الجامع بالكامل'), findsWidgets);
         expect(find.text('3 طلاب'), findsOneWidget);

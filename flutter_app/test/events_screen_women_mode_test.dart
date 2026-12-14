@@ -56,14 +56,14 @@ void main() {
         isRecurring: false,
       );
 
-  testWidgets('زائر عادي: زر «إعلان درس عام» موجود', (tester) async {
+  testWidgets('زائر عادي: زر «إعلان درس» موجود', (tester) async {
     await pumpEvents(tester);
 
-    expect(find.text('إعلان درس عام'), findsOneWidget);
+    expect(find.text('إعلان درس'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('الحالة النسائية: لا زر «إعلان درس عام»، والأرشيف باقٍ', (tester) async {
+  testWidgets('الحالة النسائية: لا زر «إعلان درس»، والدروس المسجلة باقية', (tester) async {
     final parent = newMosque('جامع شاشة الفعاليات');
     final token = data.issueWomenProvisionToken(parent.id)!;
     await tester.runAsync(() async {
@@ -74,9 +74,9 @@ void main() {
 
     await pumpEvents(tester);
 
-    expect(find.text('إعلان درس عام'), findsNothing);
-    // تبويب مكتبة الدروس (الأرشيف) يبقى متاحاً للاستماع
-    expect(find.textContaining('مكتبة الدروس'), findsWidgets);
+    expect(find.text('إعلان درس'), findsNothing);
+    // تبويب الدروس المسجلة (الأرشيف) يبقى متاحاً للاستماع
+    expect(find.textContaining('الدروس المسجلة'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -111,12 +111,12 @@ void main() {
   testWidgets('تبويب دروس الإدارة: الزر موجود لمسجد الرجال ومحذوف للقسم النسائي', (tester) async {
     final parent = newMosque('جامع تبويب الإدارة');
     await pumpTab(tester, AdminEventsTab(mosque: parent));
-    expect(find.text('إعلان عن درس / مجلس'), findsOneWidget);
+    expect(find.text('إعلان مجلس عام'), findsOneWidget);
 
     final branch = await womenBranchOf(tester, parent);
     await pumpTab(tester, AdminEventsTab(mosque: branch));
 
-    expect(find.text('إعلان عن درس / مجلس'), findsNothing);
+    expect(find.text('إعلان مجلس عام'), findsNothing);
     expect(find.textContaining('القسم النسائي لا يعلن دروساً عامة'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -205,9 +205,9 @@ void main() {
 
     await pumpEvents(tester);
 
-    expect(find.text('درس قادم بعد ساعتين'), findsOneWidget);
-    expect(find.text('درس انتهى للتو'), findsOneWidget);
-    expect(find.text('درس انقضى أمس'), findsNothing);
+    expect(find.textContaining('درس قادم بعد ساعتين'), findsOneWidget);
+    expect(find.textContaining('درس انتهى للتو'), findsOneWidget);
+    expect(find.textContaining('درس انقضى أمس'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

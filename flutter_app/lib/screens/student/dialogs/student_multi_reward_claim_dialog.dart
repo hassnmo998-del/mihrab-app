@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
-import '../../../widgets/qr_dialogs.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
+/// نافذة استبدال جائزة متعددة القسائم بالتصميم الزجاجي الموحّد.
 void showStudentMultiRewardClaimDialog(
   BuildContext context,
   DataService data,
@@ -11,76 +14,120 @@ void showStudentMultiRewardClaimDialog(
   int maxAffordable,
 ) {
   int quantity = 1;
+  final effectiveMax = maxAffordable < 1 ? 1 : maxAffordable;
 
-  showDialog(
+  showMihrabGlassSheet<void>(
     context: context,
-    builder: (ctx) {
-      final theme = Theme.of(ctx);
-      final primaryColor = theme.colorScheme.primary;
+    builder: (sheetCtx) {
+      final theme = Theme.of(sheetCtx);
+      final isDark = theme.brightness == Brightness.dark;
+      final primary = theme.colorScheme.primary;
+      final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+      final textSecondary =
+          isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+      final goldAccent =
+          isDark ? const Color(0xFFE0B866) : const Color(0xFFA6782A);
 
       return StatefulBuilder(
-        builder: (ctx, setDState) => AlertDialog(
-          actionsOverflowButtonSpacing: 8,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
+        builder: (ctx, setDState) => MihrabGlassSheetContainer(
+          title: 'استبدال الجائزة',
+          icon: Icons.card_giftcard_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.card_giftcard, color: primaryColor),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text('استبدال الجائزة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(
+                'الجائزة: ${reward.title}',
+                style: AppTypography.font(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
               ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'الجائزة: ${reward.title}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              const SizedBox(height: 10),
+              AdminCalmCard(
+                borderRadius: 14,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 10,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'سعر القسيمة الواحدة: ${reward.pointsCost} نقطة\nرصيدك الحالي: ${student.totalPoints} نقطة\nالحد الأقصى المتاح لك: $maxAffordable قسيمة',
-                  style: const TextStyle(fontSize: 12, height: 1.4),
+                child: Column(
+                  children: [
+                    _InfoRow(
+                      label: 'سعر القسيمة',
+                      value: '${reward.pointsCost} نقطة',
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                    ),
+                    const SizedBox(height: 6),
+                    _InfoRow(
+                      label: 'رصيدك الحالي',
+                      value: '${student.totalPoints} نقطة',
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                    ),
+                    const SizedBox(height: 6),
+                    _InfoRow(
+                      label: 'الحد الأقصى المتاح',
+                      value: '$effectiveMax قسيمة',
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                const Text('حدد العدد المطلوب صرفه:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'العدد المطلوب صرفه',
+                textAlign: TextAlign.center,
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
               const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  IconButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.brightness == Brightness.dark
-                          ? Colors.white10
-                          : Colors.grey.shade200,
-                    ),
-                    icon: const Icon(Icons.remove),
-                    onPressed: quantity > 1 ? () => setDState(() => quantity--) : null,
+                  AdminHeaderIconPill(
+                    tooltip: 'تقليل',
+                    icon: Icons.remove_rounded,
+                    onTap: quantity > 1
+                        ? () => setDState(() => quantity--)
+                        : () {},
                   ),
                   const SizedBox(width: 16),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    constraints: const BoxConstraints(minWidth: 64),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      border: Border.all(color: primaryColor, width: 1.5),
-                      borderRadius: BorderRadius.circular(10),
+                      color: primary.withValues(alpha: isDark ? 0.18 : 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.45),
+                      ),
                     ),
                     child: Text(
                       '$quantity',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: primaryColor),
+                      style: AppTypography.font(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: primary,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 16),
-                  IconButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.brightness == Brightness.dark
-                          ? Colors.white10
-                          : Colors.grey.shade200,
-                    ),
-                    icon: const Icon(Icons.add),
-                    onPressed: quantity < maxAffordable ? () => setDState(() => quantity++) : null,
+                  AdminHeaderIconPill(
+                    tooltip: 'زيادة',
+                    icon: Icons.add_rounded,
+                    onTap: quantity < effectiveMax
+                        ? () => setDState(() => quantity++)
+                        : () {},
                   ),
                 ],
               ),
@@ -88,24 +135,38 @@ void showStudentMultiRewardClaimDialog(
               Center(
                 child: Text(
                   'الإجمالي: ${quantity * reward.pointsCost} نقطة',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber.shade900, fontSize: 13),
+                  style: AppTypography.font(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: goldAccent,
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-        actions: [
+          actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(
+                'إلغاء',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: primaryColor,
+                backgroundColor: primary,
                 foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               ),
               onPressed: () {
-                Navigator.pop(ctx);
+                Navigator.of(ctx).pop();
                 RewardRedemption? lastRed;
                 for (int i = 0; i < quantity; i++) {
                   lastRed = data.claimReward(
@@ -114,23 +175,85 @@ void showStudentMultiRewardClaimDialog(
                   );
                 }
                 if (lastRed != null) {
-                  showDialog(
+                  showMihrabQrSheet(
                     context: context,
-                    builder: (_) => RewardVoucherQrDialog(redemption: lastRed!),
+                    title: 'قسيمة استلام الجائزة',
+                    name: reward.title,
+                    subtitle: student.fullName,
+                    code: lastRed.redemptionCode,
+                    icon: Icons.qr_code_2_rounded,
+                    details: [
+                      MihrabSheetDetailItem(
+                        icon: Icons.stars_rounded,
+                        label: 'القيمة',
+                        value: '${reward.pointsCost} نقطة',
+                      ),
+                      if (quantity > 1)
+                        MihrabSheetDetailItem(
+                          icon: Icons.confirmation_number_outlined,
+                          label: 'العدد',
+                          value: '$quantity قسيمة',
+                        ),
+                    ],
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('تم استخراج $quantity قسائم بنجاح! تجدها في تبويب قسائمي.'),
-                      backgroundColor: primaryColor,
+                      content: Text('تم استخراج $quantity قسيمة بنجاح'),
                     ),
                   );
                 }
               },
-              child: Text('تأكيد استبدال $quantity قسيمة'),
+              child: Text(
+                'تأكيد استبدال $quantity قسيمة',
+                style: AppTypography.font(
+                  fontSize: 13.2,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ],
         ),
       );
     },
   );
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color textPrimary;
+  final Color textSecondary;
+
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    required this.textPrimary,
+    required this.textSecondary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          label,
+          style: AppTypography.font(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: textSecondary,
+          ),
+        ),
+        const Spacer(),
+        Text(
+          value,
+          style: AppTypography.font(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
 }

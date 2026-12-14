@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/services/adhan_data.dart';
 import 'package:flutter_app/services/adhan_service.dart';
+import 'package:flutter_app/screens/discover/dialogs/adhan_permissions_dialog.dart';
 import 'package:flutter_app/screens/discover/widgets/adhan_audio_card.dart';
 import 'package:flutter_app/screens/discover/widgets/prayer_times_qibla_view.dart';
+import 'package:flutter_app/screens/discover/widgets/sky_day_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -238,20 +241,103 @@ void main() {
       expect(find.textContaining('المغرب'), findsWidgets);
       expect(find.textContaining('العشاء'), findsWidgets);
 
-      // Verify live silence alert banner appears when prayer fires
+      // Verify live silence alert banner appears when prayer fires (polite, emoji-free)
       AdhanService.instance.liveFiringPrayerNotifier.value = 'العصر';
       await tester.pump();
 
-      expect(find.text('إسكات فوراً 🔇'), findsOneWidget);
+      expect(find.byKey(const ValueKey('liveAdhanPoliteBanner')), findsOneWidget);
+      expect(find.text('إسكات الأذان'), findsOneWidget);
+      expect(find.textContaining('🔇'), findsNothing);
+      expect(find.textContaining('🕌'), findsNothing);
 
       // Tap silence banner button
-      await tester.tap(find.text('إسكات فوراً 🔇'));
+      await tester.tap(find.byKey(const ValueKey('silenceLiveAdhanButton')));
       await tester.pump();
 
       expect(AdhanService.instance.isLiveFiring, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());
       AdhanService.instance.dispose();
+    });
+
+    testWidgets(
+      'التصميم الجديد لشاشة الأذان على أندرويد 360px: سماء + صلوات + مؤذن وموقع + بوصلة بلا كرت وبلا رغي',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.reset();
+          AdhanService.instance.dispose();
+        });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(isDark: true),
+          builder: (context, child) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.15)),
+              child: child!,
+            ),
+          ),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: PrayerTimesQiblaView(isDark: true, bottomPadding: 90),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // الترتيب المطلوب: السماء والعدّاد أولاً -> الصلوات الستة -> المؤذن والموقع -> البوصلة بلا كرت
+      final skyTop = tester.getTopLeft(find.byKey(const ValueKey('prayerSkyHeroSection'))).dy;
+      final gridTop = tester.getTopLeft(find.byKey(const ValueKey('prayerScheduleGrid'))).dy;
+      final audioTop = tester.getTopLeft(find.byType(AdhanAudioCard)).dy;
+      final qiblaTop = tester.getTopLeft(find.byKey(const ValueKey('cardlessQiblaSection'))).dy;
+      expect(skyTop, lessThan(gridTop));
+      expect(gridTop, lessThan(audioTop));
+      expect(audioTop, lessThan(qiblaTop));
+
+      // لوحة السماء موجودة وجميع الصلوات الستة حاضرة
+      expect(find.byType(SkyDayStrip), findsOneWidget);
+      for (final p in ['الفجر', 'الشروق', 'الظهر', 'العصر', 'المغرب', 'العشاء']) {
+        expect(find.textContaining(p), findsWidgets);
+      }
+
+      // الموقع مضمّن داخل بطاقة المؤذن مع زري GPS والإعدادات وبلا حشو قديم
+      expect(find.byKey(const ValueKey('integratedLocationRow')), findsOneWidget);
+      expect(find.byKey(const ValueKey('prayerGpsButton')), findsOneWidget);
+      expect(find.byKey(const ValueKey('prayerSettingsButton')), findsOneWidget);
+      expect(find.textContaining('طريقة الحساب:'), findsNothing);
+      expect(find.textContaining('تغيير المدينة والإعدادات ⚙️'), findsNothing);
+
+      // البوصلة بلا جملة المستشعر وبلا إيموجي الكعبة وبنصوص واضحة ومفهومة
+      expect(find.text('اتجاه القبلة'), findsOneWidget);
+      expect(find.text('زاوية القبلة'), findsOneWidget);
+      expect(find.text('مكة المكرمة'), findsOneWidget);
+      expect(find.text('المسجد الأقصى'), findsOneWidget);
+      expect(find.textContaining('مستشعر البوصلة الجغرافي'), findsNothing);
+      expect(find.textContaining('🕋'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('نافذة صلاحيات الأذان بستايل هادئ متناسق مع الثيم وبلا إيموجي', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(isDark: false),
+          home: const Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(body: AdhanPermissionsDialog(isDark: false)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('صلاحيات تنبيه الأذان'), findsOneWidget);
+      expect(find.textContaining('⚠️'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

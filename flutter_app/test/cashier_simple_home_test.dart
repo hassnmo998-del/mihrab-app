@@ -109,7 +109,7 @@ void main() {
       // لا سجل ولا فلاتر ولا كشف إدارة في الشاشة الأولى
       expect(find.byType(CashierHistorySection), findsNothing);
       expect(find.text('سجل الصرف والمستحقات'), findsNothing);
-      expect(find.text('السجل الكامل للإدارة 📋'), findsNothing);
+      expect(find.text('السجل الكامل للإدارة'), findsNothing);
       expect(find.byType(ChoiceChip), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -207,7 +207,7 @@ void main() {
 
       expect(find.byType(CashierRecordsScreen), findsOneWidget);
       expect(find.text('كود النقطة: CSH-HOME • ${mosque.name}'), findsOneWidget);
-      expect(find.text('السجل الكامل للإدارة 📋'), findsOneWidget);
+      expect(find.text('السجل الكامل للإدارة'), findsOneWidget);
       expect(find.text('سجل الصرف والمستحقات'), findsOneWidget);
       expect(find.text('كل العمليات: 2'), findsOneWidget);
 
@@ -258,5 +258,22 @@ void main() {
     await tester.tap(find.text('عرض كل العمليات'));
     await tester.pumpAndSettle();
     expect(find.text('كل العمليات: 2'), findsOneWidget);
+  });
+
+  testWidgets('فتح السجل الكامل للإدارة على 360px يعمل بلا فيض وزر الرجوع صحيح', (tester) async {
+    await pumpHome(tester, const Size(360, 800));
+    await tester.ensureVisible(find.text('السجلات والكشوف'));
+    await tester.tap(find.text('السجلات والكشوف'));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+    await tester.ensureVisible(find.text('السجل الكامل للإدارة'));
+    await tester.tap(find.text('السجل الكامل للإدارة'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('السجل الكامل للجوائز'), findsOneWidget);
+    expect(find.text('مشاركة الكشف'), findsOneWidget);
+    expect(find.text('Excel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

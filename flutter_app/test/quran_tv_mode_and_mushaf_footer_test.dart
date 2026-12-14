@@ -182,7 +182,7 @@ void main() {
       // Verify bottom navigation bar remains VISIBLE and active (not taking over with a bare fullscreen Scaffold)
       expect(find.widgetWithText(InkWell, 'القرآن'), findsOneWidget);
       expect(find.widgetWithText(InkWell, 'الفعاليات'), findsOneWidget);
-      expect(find.widgetWithText(InkWell, 'الأذان والمواقيت'), findsOneWidget);
+      expect(find.widgetWithText(InkWell, 'الأذان'), findsOneWidget);
 
       // 2. Desktop Test
       tester.view.physicalSize = const Size(1280, 800);

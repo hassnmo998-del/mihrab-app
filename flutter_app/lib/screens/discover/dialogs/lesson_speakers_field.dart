@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../widgets/app_user_avatar.dart';
@@ -42,8 +43,10 @@ class LessonSpeakersField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -51,29 +54,61 @@ class LessonSpeakersField extends StatelessWidget {
       children: [
         SegmentedButton<bool>(
           showSelectedIcon: false,
+          style: ButtonStyle(
+            backgroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return primary.withValues(alpha: isDark ? 0.28 : 0.16);
+              }
+              return isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : Colors.white.withValues(alpha: 0.72);
+            }),
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return primary;
+              }
+              return textPrimary.withValues(alpha: 0.8);
+            }),
+            side: WidgetStatePropertyAll(
+              BorderSide(color: primary.withValues(alpha: isDark ? 0.34 : 0.24)),
+            ),
+            textStyle: WidgetStatePropertyAll(
+              AppTypography.font(fontSize: 13, fontWeight: FontWeight.w800),
+            ),
+          ),
           segments: const [
-            ButtonSegment(value: false, icon: Icon(Icons.person_outline, size: 18), label: Text('فردي')),
-            ButtonSegment(value: true, icon: Icon(Icons.groups_outlined, size: 18), label: Text('جماعي')),
+            ButtonSegment(
+              value: false,
+              icon: Icon(Icons.person_outline, size: 17),
+              label: Text('فردي'),
+            ),
+            ButtonSegment(
+              value: true,
+              icon: Icon(Icons.groups_outlined, size: 17),
+              label: Text('جماعي'),
+            ),
           ],
           selected: {isGroup},
           onSelectionChanged: (s) => onFormatChanged(s.first),
         ),
         const SizedBox(height: 12),
         if (!isGroup && singleChild != null) singleChild!,
-        if (isGroup) _buildGroupList(isDark, primary),
+        if (isGroup) _buildGroupList(isDark, primary, textPrimary),
       ],
     );
   }
 
-  Widget _buildGroupList(bool isDark, Color primary) {
+  Widget _buildGroupList(bool isDark, Color primary, Color textPrimary) {
     final selectedCount = orderedSelection(sheikhs, selectedIds).length;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white10 : const Color(0xFFF8FAFC),
+        color: primary.withValues(alpha: isDark ? 0.08 : 0.045),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: primary.withValues(alpha: 0.3)),
+        border: Border.all(color: primary.withValues(alpha: isDark ? 0.30 : 0.20)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,13 +118,21 @@ class LessonSpeakersField extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text('الشيوخ المشاركون', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Expanded(
+                  child: Text(
+                    'الشيوخ المشاركون',
+                    style: AppTypography.font(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: textPrimary,
+                    ),
+                  ),
                 ),
                 Text(
                   '$selectedCount',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.font(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
                     color: selectedCount >= minGroupSize ? primary : Colors.redAccent,
                   ),
                 ),
@@ -97,11 +140,11 @@ class LessonSpeakersField extends StatelessWidget {
             ),
           ),
           if (sheikhs.length < minGroupSize)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(14, 4, 14, 12),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
               child: Text(
                 'لا يوجد شيوخ آخرون معتمدون في هذا المسجد',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: AppTypography.font(fontSize: 12, color: textSecondary),
               ),
             )
           else
@@ -116,6 +159,7 @@ class LessonSpeakersField extends StatelessWidget {
                       dense: true,
                       controlAffinity: ListTileControlAffinity.leading,
                       activeColor: primary,
+                      checkColor: Colors.white,
                       value: selectedIds.contains(s.id),
                       // The announcing sheikh is always part of their own lesson.
                       onChanged: s.id == lockedSheikhId
@@ -125,7 +169,14 @@ class LessonSpeakersField extends StatelessWidget {
                               checked == true ? next.add(s.id) : next.remove(s.id);
                               onSelectionChanged(next);
                             },
-                      title: Text(s.fullName, style: const TextStyle(fontSize: 13.5)),
+                      title: Text(
+                        s.fullName,
+                        style: AppTypography.font(
+                          fontSize: 13.2,
+                          fontWeight: FontWeight.w600,
+                          color: textPrimary,
+                        ),
+                      ),
                       secondary: AppUserAvatar(
                         name: s.fullName,
                         imageUrl: s.profileImageUrl,
@@ -148,20 +199,25 @@ class GroupLessonBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.gold.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(8),
+        color: primary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.groups_rounded, size: 14, color: AppColors.goldDark),
+          Icon(Icons.groups_rounded, size: 14, color: primary),
           const SizedBox(width: 4),
           Text(
             'درس جماعي',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.goldDark),
+            style: AppTypography.font(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: primary,
+            ),
           ),
         ],
       ),

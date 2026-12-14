@@ -1,22 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/data_service.dart';
 import '../../../services/initiative_schedule.dart';
 import '../../shared/initiative_attendance_board.dart';
 import '../dialogs/admin_initiative_form_dialog.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../widgets/admin_glass_sheets.dart';
 
-/// تبويب «المبادرات» في لوحة إدارة المسجد:
-/// - إنشاء وتعديل وأرشفة وحذف المبادرات مع فلترة وبحث عند تعددها.
-/// - رصد حضور أي مبادرة لكل طلابها في المسجد وترتيبها بالحضور مباشرة.
+/// تبويب «المبادرات» في إدارة المسجد بالتصميم الزجاجي الموحّد:
+/// - إنشاء وتعديل وأرشفة وحذف المبادرات بنوافذ سفلية زجاجية.
+/// - تبديل سلس بين إدارة المبادرات ورصد الحضور والترتيب.
 class AdminInitiativesTab extends StatefulWidget {
   final Mosque mosque;
   final List<Sheikh> sheikhs;
   final List<Halaqa> halaqat;
   final List<Student> allStudents;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const AdminInitiativesTab({
     super.key,
@@ -25,6 +30,8 @@ class AdminInitiativesTab extends StatefulWidget {
     required this.halaqat,
     required this.allStudents,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -32,51 +39,151 @@ class AdminInitiativesTab extends StatefulWidget {
 }
 
 class _AdminInitiativesTabState extends State<AdminInitiativesTab> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   int _section = 0; // 0: إدارة المبادرات، 1: رصد الحضور والترتيب
   String _statusFilter = 'all'; // 'all', 'active', 'archived'
+  bool _searchOpen = false;
   String _searchQuery = '';
   String? _focusedInitiativeId;
 
-  void _confirmDelete(BuildContext context, DataService data, Initiative init) {
-    showDialog(
+  static const Map<String, String> _statusLabels = {
+    'all': 'الكل',
+    'active': 'النشطة فقط',
+    'archived': 'المنتهية / المؤرشفة',
+  };
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      if (_searchOpen) {
+        _searchCtrl.clear();
+        _searchQuery = '';
+        _searchOpen = false;
+        _searchFocus.unfocus();
+      } else {
+        _searchOpen = true;
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _dismissEmptySearch() {
+    if (_searchOpen && _searchQuery.isEmpty) {
+      _searchFocus.unfocus();
+      setState(() => _searchOpen = false);
+    }
+  }
+
+  Future<void> _showStatusFilterSheet(BuildContext context) async {
+    await showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('حذف المبادرة', style: AppTypography.dialogTitle(context)),
-        content: Text(
-          'هل أنت متأكد من حذف مبادرة "${init.name}" وسجل حضورها؟\n'
-          'للاحتفاظ بالسجل التاريخي والترتيب يمكنك اختيار «إنهاء / أرشفة» بدل الحذف.',
-          style: AppTypography.verveSubtitle(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+        return MihrabGlassSheetContainer(
+          title: 'فرز المبادرات',
+          icon: Icons.tune_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final entry in _statusLabels.entries) ...[
+                InkWell(
+                  onTap: () {
+                    setState(() => _statusFilter = entry.key);
+                    Navigator.of(sheetCtx).pop();
+                  },
+                  borderRadius: BorderRadius.circular(13),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _statusFilter == entry.key
+                          ? primary.withValues(alpha: isDark ? 0.22 : 0.13)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: _statusFilter == entry.key
+                            ? primary
+                            : primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            entry.value,
+                            style: AppTypography.font(
+                              fontSize: 13.8,
+                              fontWeight: _statusFilter == entry.key
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: _statusFilter == entry.key
+                                  ? primary
+                                  : textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (_statusFilter == entry.key)
+                          Icon(Icons.check_rounded, size: 18, color: primary),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            ],
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              data.deleteInitiative(init.id);
-              if (_focusedInitiativeId == init.id) {
-                setState(() => _focusedInitiativeId = null);
-              }
-              Navigator.pop(ctx);
-            },
-            child: Text('حذف نهائي', style: AppTypography.buttonText()),
-          ),
-        ],
-      ),
+        );
+      },
     );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    DataService data,
+    Initiative init,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
+      context: context,
+      title: 'حذف المبادرة',
+      message:
+          'هل أنت متأكد من حذف مبادرة "${init.name}" وسجل حضورها؟ للاحتفاظ بالسجل يمكنك الأرشفة بدل الحذف.',
+      confirmLabel: 'حذف نهائي',
+    );
+    if (confirmed == true) {
+      data.deleteInitiative(init.id);
+      if (_focusedInitiativeId == init.id && mounted) {
+        setState(() => _focusedInitiativeId = null);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
     final allInitiatives = data.getInitiatives(mosqueId: widget.mosque.id);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     var filtered = allInitiatives;
     if (_statusFilter == 'active') {
@@ -87,362 +194,519 @@ class _AdminInitiativesTabState extends State<AdminInitiativesTab> {
     if (_searchQuery.isNotEmpty) {
       final q = _searchQuery.toLowerCase();
       filtered = filtered
-          .where((i) =>
-              i.name.toLowerCase().contains(q) ||
-              (i.description?.toLowerCase().contains(q) ?? false))
+          .where(
+            (i) =>
+                i.name.toLowerCase().contains(q) ||
+                (i.description?.toLowerCase().contains(q) ?? false),
+          )
           .toList();
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // العنوان وزر الإنشاء والتبديل
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Text(
-                'المبادرات (${allInitiatives.length})',
-                style: AppTypography.verveHeaderTitle(context),
-              ),
-              ElevatedButton.icon(
-                onPressed: () async {
-                  final created = await AdminInitiativeFormDialog.show(
-                    context: context,
-                    mosque: widget.mosque,
-                    sheikhs: widget.sheikhs,
-                    halaqat: widget.halaqat,
-                    allStudents: widget.allStudents,
-                  );
-                  if (created != null && mounted) {
-                    setState(() => _focusedInitiativeId = created.id);
-                  }
-                },
-                icon: const Icon(Icons.add, size: 18),
-                label: Text('إضافة مبادرة جديدة', style: AppTypography.buttonText()),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.terracottaPrimary,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // تبديل بين إدارة المبادرات ورصد حضورها
-        if (allInitiatives.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _dismissEmptySearch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AdminSectionHeader(
+            title: 'المبادرات',
+            count: allInitiatives.length,
+            onBack: widget.onBack,
+            bottomRow: Row(
               children: [
-                ChoiceChip(
-                  avatar: Icon(
-                    Icons.list_alt_rounded,
-                    size: 16,
-                    color: _section == 0 ? Colors.white : AppColors.terracottaPrimary,
+                if (_section == 0 && allInitiatives.length > 1) ...[
+                  AdminHeaderIconPill(
+                    key: const ValueKey('adminInitiativesSearchToggle'),
+                    tooltip: 'بحث',
+                    icon: Icons.search_rounded,
+                    active: _searchOpen || _searchQuery.isNotEmpty,
+                    onTap: _toggleSearch,
                   ),
-                  label: const Text('إدارة المبادرات'),
-                  selected: _section == 0,
-                  selectedColor: AppColors.terracottaPrimary,
-                  labelStyle: TextStyle(
-                    color: _section == 0 ? Colors.white : null,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12.5,
+                  const SizedBox(width: 8),
+                  AdminHeaderIconPill(
+                    key: const ValueKey('adminInitiativesFilterButton'),
+                    tooltip: 'فرز حسب الحالة',
+                    icon: Icons.tune_rounded,
+                    active: _statusFilter != 'all',
+                    showActiveDot: _statusFilter != 'all',
+                    onTap: () => _showStatusFilterSheet(context),
                   ),
-                  onSelected: (_) => setState(() => _section = 0),
-                ),
-                ChoiceChip(
-                  avatar: Icon(
-                    Icons.how_to_reg_rounded,
-                    size: 16,
-                    color: _section == 1 ? Colors.white : AppColors.goldDark,
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: AdminHeaderActionPill(
+                    key: const ValueKey('adminAddInitiativeButton'),
+                    label: 'إضافة مبادرة',
+                    icon: Icons.add_rounded,
+                    filled: true,
+                    onTap: () async {
+                      final created = await AdminInitiativeFormDialog.show(
+                        context: context,
+                        mosque: widget.mosque,
+                        sheikhs: widget.sheikhs,
+                        halaqat: widget.halaqat,
+                        allStudents: widget.allStudents,
+                      );
+                      if (created != null && mounted) {
+                        setState(() => _focusedInitiativeId = created.id);
+                      }
+                    },
                   ),
-                  label: const Text('رصد الحضور والترتيب'),
-                  selected: _section == 1,
-                  selectedColor: AppColors.obsidianEspresso,
-                  labelStyle: TextStyle(
-                    color: _section == 1 ? Colors.white : null,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12.5,
-                  ),
-                  onSelected: (_) => setState(() => _section = 1),
                 ),
               ],
             ),
+            extraBelow: (_section == 0 && allInitiatives.length > 1)
+                ? AnimatedCrossFade(
+                    duration: const Duration(milliseconds: 200),
+                    crossFadeState: _searchOpen
+                        ? CrossFadeState.showSecond
+                        : CrossFadeState.showFirst,
+                    firstChild: const SizedBox.shrink(),
+                    secondChild: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: TextField(
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        style: AppTypography.font(
+                          fontSize: 13.5,
+                          color: textPrimary,
+                        ),
+                        decoration: adminInputDecoration(
+                          context,
+                          label: 'بحث باسم المبادرة...',
+                          prefixIcon: Icons.search_rounded,
+                        ),
+                        onChanged: (v) =>
+                            setState(() => _searchQuery = v.trim()),
+                      ),
+                    ),
+                  )
+                : null,
           ),
 
-        const SizedBox(height: 6),
-
-        if (_section == 1 && allInitiatives.isNotEmpty)
-          Expanded(
-            child: InitiativeAttendanceBoard(
-              initiatives: allInitiatives,
-              halaqat: widget.halaqat,
-              initialInitiativeId: _focusedInitiativeId,
-              recorderLabel: 'إدارة ${widget.mosque.name}',
-              isDark: isDark,
-            ),
-          )
-        else ...[
-          // شريط الفلترة والبحث عند وجود أكثر من مبادرة
-          if (allInitiatives.length > 1)
+          // شريط تبديل زجاجي بين إدارة المبادرات ورصد الحضور
+          if (allInitiatives.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: LayoutBuilder(
-                builder: (ctx, c) {
-                  final narrow = c.maxWidth < 540;
-                  final search = TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'بحث باسم المبادرة...',
-                      prefixIcon: Icon(Icons.search, size: 18),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: MihrabGlass.cardFill(context),
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.34 : 0.24),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    _SegmentButton(
+                      label: 'إدارة المبادرات',
+                      selected: _section == 0,
+                      onTap: () => setState(() => _section = 0),
                     ),
-                    onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                  );
-                  final statusDrop = DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _statusFilter,
-                    decoration: const InputDecoration(
-                      labelText: 'الحالة',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    const SizedBox(width: 4),
+                    _SegmentButton(
+                      label: 'رصد الحضور والترتيب',
+                      selected: _section == 1,
+                      onTap: () => setState(() => _section = 1),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'all', child: Text('الكل', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 'active', child: Text('النشطة فقط', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 'archived', child: Text('المنتهية / المؤرشفة', overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: (v) => setState(() => _statusFilter = v ?? 'all'),
-                  );
-                  if (narrow) {
-                    return Column(
-                      children: [
-                        search,
-                        const SizedBox(height: 8),
-                        statusDrop,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(flex: 3, child: search),
-                      const SizedBox(width: 10),
-                      Expanded(flex: 2, child: statusDrop),
-                    ],
-                  );
-                },
+                  ],
+                ),
               ),
             ),
 
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => data.syncWithSupabase(),
-              child: filtered.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        SizedBox(height: MediaQuery.of(context).size.height * 0.16),
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
+          if (_section == 1 && allInitiatives.isNotEmpty)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                child: InitiativeAttendanceBoard(
+                  initiatives: allInitiatives,
+                  halaqat: widget.halaqat,
+                  initialInitiativeId: _focusedInitiativeId,
+                  recorderLabel: 'إدارة ${widget.mosque.name}',
+                  isDark: isDark,
+                ),
+              ),
+            )
+          else
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => data.syncWithSupabase(),
+                child: filtered.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          48,
+                          16,
+                          widget.bottomPadding + 20,
+                        ),
+                        children: [
+                          Center(
                             child: Text(
                               allInitiatives.isEmpty
-                                  ? 'لا توجد مبادرات مسجلة بعد. أضف أول مبادرة لمتابعة حضورها بشكل مستقل (مثل مبادرة صلاة الفجر).'
+                                  ? 'لا توجد مبادرات مسجلة بعد'
                                   : 'لا توجد مبادرات مطابقة للتصفية الحالية',
-                              style: AppTypography.verveSubtitle(context),
+                              style: AppTypography.font(
+                                fontSize: 14,
+                                color: textSecondary,
+                              ),
                               textAlign: TextAlign.center,
                             ),
                           ),
+                        ],
+                      )
+                    : MihrabResponsiveListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          2,
+                          16,
+                          widget.bottomPadding + 20,
                         ),
-                      ],
-                    )
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, __) =>
-                          Divider(height: 1, thickness: 0.8, color: dividerColor),
-                      itemBuilder: (ctx, idx) {
-                        final init = filtered[idx];
-                        final serial = (idx + 1).toString().padLeft(2, '0');
-                        final includedCount = data.getStudentsForInitiative(init).length;
-                        final timing = InitiativeSchedule.formatTiming(init);
-                        final period = InitiativeSchedule.formatPeriod(init);
+                        maxColumns: 2,
+                        twoColAt: 720,
+                        maxContentWidth: 1160,
+                        horizontalGap: 12,
+                        verticalGap: 10,
+                        itemCount: filtered.length,
+                        itemBuilder: (ctx, idx) {
+                          final init = filtered[idx];
+                          final includedCount =
+                              data.getStudentsForInitiative(init).length;
+                          final timing = InitiativeSchedule.formatTiming(init);
+                          final period = InitiativeSchedule.formatPeriod(init);
+                          final statusColor = init.isActive
+                              ? AppColors.emeraldSuccess
+                              : Colors.blueGrey;
 
-                        return LayoutBuilder(
-                          builder: (context, constraints) {
-                            final isNarrow = constraints.maxWidth < 650;
-
-                            final actions = Wrap(
-                              spacing: 4,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                          return AdminCalmCard(
+                            padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.terracottaPrimary,
-                                    side: BorderSide(color: AppColors.terracottaPrimary),
-                                    shape: const StadiumBorder(),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  ),
-                                  icon: const Icon(Icons.how_to_reg_rounded, size: 16),
-                                  label: Text(
-                                    'رصد الحضور',
-                                    style: AppTypography.buttonText(color: AppColors.terracottaPrimary),
-                                  ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _focusedInitiativeId = init.id;
-                                      _section = 1;
-                                    });
-                                  },
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        init.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.font(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.25,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: statusColor.withValues(
+                                          alpha: isDark ? 0.20 : 0.12,
+                                        ),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: statusColor.withValues(
+                                            alpha: isDark ? 0.42 : 0.28,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        init.isActive ? 'نشطة' : 'مؤرشفة',
+                                        style: AppTypography.font(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: statusColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                IconButton(
-                                  tooltip: 'تعديل المبادرة',
-                                  icon: Icon(Icons.edit_outlined, color: AppColors.goldDark, size: 20),
-                                  onPressed: () => AdminInitiativeFormDialog.show(
-                                    context: context,
-                                    mosque: widget.mosque,
-                                    initiative: init,
-                                    sheikhs: widget.sheikhs,
-                                    halaqat: widget.halaqat,
-                                    allStudents: widget.allStudents,
+                                if (init.description != null &&
+                                    init.description!.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    init.description!.trim(),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.font(
+                                      fontSize: 12.2,
+                                      color: textSecondary,
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: init.isActive ? 'إنهاء / أرشفة' : 'إعادة تفعيل',
-                                  icon: Icon(
-                                    init.isActive
-                                        ? Icons.archive_outlined
-                                        : Icons.unarchive_outlined,
-                                    color: init.isActive ? Colors.blueGrey : Colors.green.shade700,
-                                    size: 20,
-                                  ),
-                                  onPressed: () =>
-                                      data.toggleInitiativeActive(init.id, !init.isActive),
-                                ),
-                                IconButton(
-                                  tooltip: 'حذف المبادرة',
-                                  icon: const Icon(Icons.delete_outline,
-                                      color: Colors.redAccent, size: 20),
-                                  onPressed: () => _confirmDelete(context, data, init),
-                                ),
-                              ],
-                            );
-
-                            final details = Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(init.name, style: AppTypography.verveTitle(context)),
-                                if (init.description != null && init.description!.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(init.description!, style: AppTypography.verveSubtitle(context)),
                                 ],
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 7),
                                 Text(
                                   '$timing • ${init.formattedDays}',
-                                  style: AppTypography.bodyRegular(context, fontSize: 12.5),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.font(
+                                    fontSize: 12.4,
+                                    fontWeight: FontWeight.w700,
+                                    color: textPrimary.withValues(alpha: 0.85),
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   period,
-                                  style: AppTypography.verveSubtitle(context),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.font(
+                                    fontSize: 12,
+                                    color: textSecondary,
+                                  ),
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 8),
                                 Wrap(
                                   spacing: 6,
-                                  runSpacing: 4,
+                                  runSpacing: 6,
                                   children: [
-                                    UnifiedBadge(
-                                      label: init.isActive ? 'نشطة' : 'منتهية / مؤرشفة',
-                                      backgroundColor: init.isActive
-                                          ? Colors.green.withValues(alpha: 0.12)
-                                          : Colors.grey.withValues(alpha: 0.18),
-                                      textColor: init.isActive
-                                          ? Colors.green.shade800
-                                          : Colors.grey.shade700,
+                                    _InitiativeTag(
+                                      icon: Icons.groups_outlined,
+                                      label: '$includedCount مشمول',
+                                      accent: primary,
+                                      isDark: isDark,
                                     ),
-                                    UnifiedBadge(
-                                      label: '$includedCount طالب مشمول',
-                                      backgroundColor:
-                                          AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                                      textColor: AppColors.terracottaPrimary,
-                                    ),
-                                    UnifiedBadge(
+                                    _InitiativeTag(
+                                      icon: Icons.star_outline_rounded,
                                       label: init.enableAttendancePoints
                                           ? '+${init.presentPoints} نقطة للحضور'
                                           : 'بدون نقاط',
-                                      backgroundColor: init.enableAttendancePoints
-                                          ? AppColors.gold.withValues(alpha: 0.15)
-                                          : (isDark ? Colors.white10 : const Color(0xFFF1F5F9)),
-                                      textColor: init.enableAttendancePoints
+                                      accent: init.enableAttendancePoints
                                           ? AppColors.goldDark
-                                          : (isDark
-                                              ? Colors.white70
-                                              : AppColors.obsidianEspresso),
+                                          : Colors.blueGrey,
+                                      isDark: isDark,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Divider(
+                                  height: 1,
+                                  thickness: 0.75,
+                                  color: primary.withValues(
+                                    alpha: isDark ? 0.18 : 0.12,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    InkWell(
+                                      onTap: () {
+                                        setState(() {
+                                          _focusedInitiativeId = init.id;
+                                          _section = 1;
+                                        });
+                                      },
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Container(
+                                        height: 34,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: primary.withValues(
+                                            alpha: isDark ? 0.18 : 0.11,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: primary.withValues(
+                                              alpha: isDark ? 0.42 : 0.28,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.how_to_reg_rounded,
+                                              size: 15,
+                                              color: primary,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'رصد الحضور',
+                                              style: AppTypography.font(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: primary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    AdminCardIconAction(
+                                      icon: Icons.edit_outlined,
+                                      tooltip: 'تعديل المبادرة',
+                                      color: AppColors.goldDark,
+                                      onPressed: () =>
+                                          AdminInitiativeFormDialog.show(
+                                        context: context,
+                                        mosque: widget.mosque,
+                                        initiative: init,
+                                        sheikhs: widget.sheikhs,
+                                        halaqat: widget.halaqat,
+                                        allStudents: widget.allStudents,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    AdminCardIconAction(
+                                      icon: init.isActive
+                                          ? Icons.archive_outlined
+                                          : Icons.unarchive_outlined,
+                                      tooltip: init.isActive
+                                          ? 'إنهاء / أرشفة'
+                                          : 'إعادة تفعيل',
+                                      color: init.isActive
+                                          ? Colors.blueGrey
+                                          : AppColors.emeraldSuccess,
+                                      onPressed: () =>
+                                          data.toggleInitiativeActive(
+                                        init.id,
+                                        !init.isActive,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    AdminCardIconAction(
+                                      icon: Icons.delete_outline_rounded,
+                                      tooltip: 'حذف المبادرة',
+                                      color: Colors.redAccent,
+                                      onPressed: () =>
+                                          _confirmDelete(context, data, init),
                                     ),
                                   ],
                                 ),
                               ],
-                            );
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
 
-                            if (isNarrow) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        SizedBox(
-                                          width: 34,
-                                          child: Text(serial, style: AppTypography.verveNumber(context)),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(child: details),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Padding(
-                                      padding: const EdgeInsetsDirectional.only(start: 42),
-                                      child: actions,
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
+class _SegmentButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  SizedBox(
-                                    width: 44,
-                                    child: Text(serial, style: AppTypography.verveNumber(context)),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: details),
-                                  const SizedBox(width: 12),
-                                  actions,
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
+  const _SegmentButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+            decoration: BoxDecoration(
+              color: selected
+                  ? MihrabGlass.cardFill(context, highlighted: true)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              border: selected
+                  ? Border.all(
+                      color: MihrabGlass.glowingBorder(
+                        context,
+                        highlighted: true,
+                      ),
+                      width: 1.25,
+                    )
+                  : null,
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 12.6,
+                fontWeight: FontWeight.w800,
+                color: selected
+                    ? (isDark ? Colors.white : primary)
+                    : textPrimary.withValues(alpha: 0.72),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InitiativeTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final bool isDark;
+
+  const _InitiativeTag({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.14 : 0.085),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.28 : 0.18),
+          width: 0.85,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.5, color: accent),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 11.8,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.88)
+                    : AppColors.lightTextPrimary,
+              ),
             ),
           ),
         ],
-      ],
+      ),
     );
   }
 }

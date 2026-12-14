@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+
+import '../../../core/theme/app_theme.dart';
 import '../../../data/quran_data.dart';
 import '../../../models/models.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/data_service.dart';
-import '../../../theme/app_theme.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 import '../dialogs/multi_surah_selector_dialog.dart';
 
 class SheikhQuranRecitationInputs extends StatefulWidget {
@@ -23,17 +24,20 @@ class SheikhQuranRecitationInputs extends StatefulWidget {
   });
 
   @override
-  State<SheikhQuranRecitationInputs> createState() => _SheikhQuranRecitationInputsState();
+  State<SheikhQuranRecitationInputs> createState() =>
+      _SheikhQuranRecitationInputsState();
 }
 
-class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInputs> {
+class _SheikhQuranRecitationInputsState
+    extends State<SheikhQuranRecitationInputs> {
   String _recitationMode = 'surah_passage';
   final Set<String> _selectedSurahs = {'النبأ'};
   String _singleSurah = 'النبأ';
   final TextEditingController _fromAyahCtrl = TextEditingController(text: '1');
   final TextEditingController _toAyahCtrl = TextEditingController(text: '40');
   final Set<int> _selectedAjza = {30};
-  final TextEditingController _memPointsCtrl = TextEditingController(text: '20');
+  final TextEditingController _memPointsCtrl =
+      TextEditingController(text: '20');
   final TextEditingController _memNotesCtrl = TextEditingController();
   String _sessionType = 'new_memorization';
   bool _memCountsTowardsStatistics = true;
@@ -48,7 +52,7 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
   }
 
   void _calculateDefaultPoints() {
-    int base = 20;
+    final int base;
     if (_sessionType == 'new_memorization') {
       base = 20;
     } else if (_sessionType == 'review') {
@@ -60,6 +64,7 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
   }
 
   void _handleSave(BuildContext context, DataService data) {
+    final primary = Theme.of(context).colorScheme.primary;
     if (widget.selectedStudent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('يرجى اختيار الطالب أولاً')),
@@ -74,8 +79,10 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
     if (_recitationMode == 'surah_passage') {
       final s = getSurahByName(_singleSurah);
       final maxAyahs = s?.ayahCount ?? 286;
-      final fromAyah = (int.tryParse(_fromAyahCtrl.text) ?? 1).clamp(1, maxAyahs);
-      final toAyah = (int.tryParse(_toAyahCtrl.text) ?? maxAyahs).clamp(fromAyah, maxAyahs);
+      final fromAyah =
+          (int.tryParse(_fromAyahCtrl.text) ?? 1).clamp(1, maxAyahs);
+      final toAyah =
+          (int.tryParse(_toAyahCtrl.text) ?? maxAyahs).clamp(fromAyah, maxAyahs);
       final juz = getJuzForSurahAndAyah(s?.number ?? 1, fromAyah);
       items.add({
         'surahName': s?.name ?? _singleSurah,
@@ -109,7 +116,8 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
         return;
       }
       for (final juz in _selectedAjza) {
-        final boundaries = quranJuzBoundaries.where((b) => b.juzNumber == juz);
+        final boundaries =
+            quranJuzBoundaries.where((b) => b.juzNumber == juz);
         for (final b in boundaries) {
           final s = getSurahByNumber(b.surahNumber);
           if (s != null) {
@@ -140,73 +148,204 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_memCountsTowardsStatistics
-            ? 'تم تسجيل التسميع (${items.length} مقطع) ورصد +$points نقطة للطالب بنجاح! 🎉'
-            : 'تم حفظ التسميع في السجل كجلسة خاصة (غير محسوبة بالإحصائيات العامة).'),
-        backgroundColor: AppTheme.emeraldPrimary,
+        content: Text(
+          _memCountsTowardsStatistics
+              ? 'تم تسجيل التسميع (${items.length} مقطع) ورصد +$points نقطة'
+              : 'تم حفظ التسميع في السجل الخاص',
+        ),
+        backgroundColor: primary,
       ),
     );
 
     widget.onRecitationSaved();
   }
 
+  Widget _buildModeBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    const modes = <({String id, String label})>[
+      (id: 'surah_passage', label: 'مقطع من سورة'),
+      (id: 'multi_surah', label: 'سور كاملة'),
+      (id: 'multi_juz', label: 'أجزاء كاملة'),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: primary.withValues(alpha: isDark ? 0.24 : 0.16),
+        ),
+      ),
+      child: Row(
+        children: modes.map((mode) {
+          final selected = _recitationMode == mode.id;
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _recitationMode = mode.id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? MihrabGlass.cardFill(context, highlighted: true)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  border: selected
+                      ? Border.all(
+                          color: MihrabGlass.glowingBorder(
+                            context,
+                            highlighted: true,
+                          ),
+                          width: 1.25,
+                        )
+                      : null,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    mode.label,
+                    maxLines: 1,
+                    style: AppTypography.font(
+                      fontSize: 12.6,
+                      fontWeight: FontWeight.w800,
+                      color: selected
+                          ? (isDark ? Colors.white : primary)
+                          : textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildSessionTypeBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    const types = <({String id, String label})>[
+      (id: 'new_memorization', label: 'حفظ جديد'),
+      (id: 'review', label: 'مراجعة وتثبيت'),
+      (id: 'test', label: 'اختبار جزء'),
+    ];
+
+    return Row(
+      children: [
+        for (int i = 0; i < types.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() {
+                  _sessionType = types[i].id;
+                  _calculateDefaultPoints();
+                }),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 9,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _sessionType == types[i].id
+                        ? primary.withValues(alpha: isDark ? 0.24 : 0.14)
+                        : (isDark
+                            ? Colors.white.withValues(alpha: 0.04)
+                            : Colors.white.withValues(alpha: 0.72)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _sessionType == types[i].id
+                          ? primary
+                          : primary.withValues(alpha: isDark ? 0.24 : 0.16),
+                      width: _sessionType == types[i].id ? 1.3 : 1.0,
+                    ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      types[i].label,
+                      maxLines: 1,
+                      style: AppTypography.font(
+                        fontSize: 12.4,
+                        fontWeight: FontWeight.w800,
+                        color: _sessionType == types[i].id
+                            ? primary
+                            : textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = context.read<DataService>();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final borderColor = primary.withValues(alpha: isDark ? 0.24 : 0.16);
+    final innerFill = isDark
+        ? Colors.white.withValues(alpha: 0.04)
+        : Colors.white.withValues(alpha: 0.72);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'نمط التسميع المطلوب *',
-          style: GoogleFonts.cairo(fontWeight: FontWeight.bold, fontSize: 13),
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, segConstraints) {
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: segConstraints.maxWidth),
-                child: SegmentedButton<String>(
-                  style: const ButtonStyle(shape: WidgetStatePropertyAll(StadiumBorder())),
-                  segments: const [
-                    ButtonSegment(
-                      value: 'surah_passage',
-                      label: Text('مقطع من سورة'),
-                      icon: Icon(Icons.short_text_rounded, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: 'multi_surah',
-                      label: Text('سور كاملة'),
-                      icon: Icon(Icons.library_books_rounded, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: 'multi_juz',
-                      label: Text('أجزاء كاملة'),
-                      icon: Icon(Icons.bookmark_added_rounded, size: 16),
-                    ),
-                  ],
-                  selected: {_recitationMode},
-                  onSelectionChanged: (set) => setState(() => _recitationMode = set.first),
-                ),
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 16),
+        _buildModeBar(context),
+        const SizedBox(height: 14),
 
-        // Mode 1: Surah Passage (Ministerial Custom Inputs)
+        // 1. مقطع من سورة
         if (_recitationMode == 'surah_passage') ...[
-          MinisterialDropdownField<String>(
-            label: 'السورة الكريمة',
-            isRequired: true,
-            value: _singleSurah,
-            prefixIcon: Icon(Icons.auto_stories, color: AppColors.terracottaPrimary, size: 20),
-            items: quranSurahsInfo.map((s) => DropdownMenuItem(
-              value: s.name,
-              child: Text('${s.number}. سورة ${s.name} (${s.ayahCount} آية)'),
-            )).toList(),
+          DropdownButtonFormField<String>(
+            initialValue: _singleSurah,
+            isExpanded: true,
+            style: AppTypography.font(fontSize: 13.8, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'السورة الكريمة',
+              prefixIcon: Icons.auto_stories_outlined,
+            ),
+            items: quranSurahsInfo
+                .map(
+                  (s) => DropdownMenuItem(
+                    value: s.name,
+                    child: Text(
+                      '${s.number}. سورة ${s.name} (${s.ayahCount} آية)',
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 13.5,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
             onChanged: (val) {
               if (val != null) {
                 setState(() {
@@ -220,124 +359,152 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
               }
             },
           ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 360;
-              final fromField = MinisterialTextField(
-                label: 'من آية',
-                isRequired: true,
-                controller: _fromAyahCtrl,
-                keyboardType: TextInputType.number,
-                prefixIcon: Icon(Icons.format_list_numbered, color: AppColors.terracottaPrimary, size: 18),
-                helperText: 'بداية المقطع',
-              );
-              final toField = MinisterialTextField(
-                label: 'إلى آية',
-                isRequired: true,
-                controller: _toAyahCtrl,
-                keyboardType: TextInputType.number,
-                prefixIcon: Icon(Icons.format_list_numbered_rtl, color: AppColors.terracottaPrimary, size: 18),
-                helperText: 'نهاية المقطع (سورة $_singleSurah)',
-              );
-
-              if (isNarrow) {
-                return Column(
-                  children: [
-                    fromField,
-                    const SizedBox(height: 12),
-                    toField,
-                  ],
-                );
-              }
-
-              return Row(
-                children: [
-                  Expanded(child: fromField),
-                  const SizedBox(width: 12),
-                  Expanded(child: toField),
-                ],
-              );
-            },
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _fromAyahCtrl,
+                  keyboardType: TextInputType.number,
+                  style: AppTypography.font(fontSize: 14, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: 'من آية',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _toAyahCtrl,
+                  keyboardType: TextInputType.number,
+                  style: AppTypography.font(fontSize: 14, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: 'إلى آية',
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
 
-        // Mode 2: Multi-Surahs
+        // 2. سور كاملة
         if (_recitationMode == 'multi_surah') ...[
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.obsidianEspresso,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                ),
-                onPressed: () => showMultiSurahSelectorDialog(
+              AdminHeaderActionPill(
+                label: 'اختيار السور',
+                icon: Icons.library_add_check_outlined,
+                filled: true,
+                onTap: () => showMultiSurahSelectorDialog(
                   context,
                   _selectedSurahs,
                   () => setState(() {}),
                 ),
-                icon: const Icon(Icons.add_task),
-                label: const Text('اختيار وتحديد السور'),
               ),
-              Text(
-                'تم اختيار ${_selectedSurahs.length} سورة',
-                style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'تم اختيار ${_selectedSurahs.length} سورة',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
           if (_selectedSurahs.isEmpty)
             Text(
-              'يرجى تحديد سورة واحدة على الأقل بالضغط على زر الاختيار أعلاه.',
-              style: GoogleFonts.cairo(color: Colors.red, fontSize: 12),
+              'اختر سورة واحدة على الأقل',
+              style: AppTypography.font(
+                fontSize: 12.2,
+                color: Colors.redAccent,
+                fontWeight: FontWeight.w700,
+              ),
             )
           else
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkInputFill : AppColors.lightInputFill,
-                border: Border.all(color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.lightBorder),
+                color: innerFill,
+                border: Border.all(color: borderColor),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Wrap(
-                spacing: 8,
+                spacing: 6,
                 runSpacing: 6,
                 children: _selectedSurahs.map((surah) {
                   final sInfo = getSurahByName(surah);
                   return Chip(
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                     shape: const StadiumBorder(),
-                    label: Text('$surah (${sInfo?.ayahCount ?? 0} آية)'),
-                    deleteIcon: const Icon(Icons.close, size: 16),
-                    onDeleted: () => setState(() => _selectedSurahs.remove(surah)),
+                    backgroundColor:
+                        primary.withValues(alpha: isDark ? 0.16 : 0.10),
+                    side: BorderSide(
+                      color: primary.withValues(alpha: isDark ? 0.36 : 0.24),
+                    ),
+                    label: Text(
+                      '$surah (${sInfo?.ayahCount ?? 0})',
+                      style: AppTypography.font(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                      ),
+                    ),
+                    deleteIcon: Icon(Icons.close, size: 15, color: primary),
+                    onDeleted: () =>
+                        setState(() => _selectedSurahs.remove(surah)),
                   );
                 }).toList(),
               ),
             ),
         ],
 
-        // Mode 3: Multi-Ajza
+        // 3. أجزاء كاملة
         if (_recitationMode == 'multi_juz') ...[
           Row(
             children: [
-              Text('اختر الأجزاء الكريمة كاملة:', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              Text(
-                'تم تحديد ${_selectedAjza.length} جزء',
-                style: GoogleFonts.cairo(color: AppColors.terracottaPrimary, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  'الأجزاء المسمّعة',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: isDark ? 0.20 : 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${_selectedAjza.length} جزء',
+                  style: AppTypography.font(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
-            constraints: const BoxConstraints(maxHeight: 180),
+            constraints: const BoxConstraints(maxHeight: 170),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkInputFill : AppColors.lightInputFill,
-              border: Border.all(color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.lightBorder),
+              color: innerFill,
+              border: Border.all(color: borderColor),
               borderRadius: BorderRadius.circular(14),
             ),
             child: SingleChildScrollView(
@@ -347,11 +514,24 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
                 children: List.generate(30, (i) => i + 1).map((juz) {
                   final isSel = _selectedAjza.contains(juz);
                   return FilterChip(
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                     shape: const StadiumBorder(),
                     selected: isSel,
-                    label: Text('جزء $juz'),
-                    selectedColor: AppColors.terracottaPrimary.withValues(alpha: 0.2),
-                    checkmarkColor: AppColors.terracottaPrimary,
+                    label: Text(
+                      'جزء $juz',
+                      style: AppTypography.font(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isSel ? primary : textSecondary,
+                      ),
+                    ),
+                    selectedColor:
+                        primary.withValues(alpha: isDark ? 0.24 : 0.15),
+                    checkmarkColor: primary,
+                    side: BorderSide(
+                      color: isSel ? primary : borderColor,
+                    ),
                     onSelected: (selected) {
                       setState(() {
                         if (selected) {
@@ -368,88 +548,100 @@ class _SheikhQuranRecitationInputsState extends State<SheikhQuranRecitationInput
           ),
         ],
 
-        const SizedBox(height: 16),
-
-        // Session Type (Ministerial Dropdown)
-        MinisterialDropdownField<String>(
-          label: 'نوع الجلسة',
-          isRequired: true,
-          value: _sessionType,
-          items: const [
-            DropdownMenuItem(value: 'new_memorization', child: Text('حفظ جديد')),
-            DropdownMenuItem(value: 'review', child: Text('مراجعة وتثبيت')),
-            DropdownMenuItem(value: 'test', child: Text('اختبار جزء معتمد')),
-          ],
-          onChanged: (v) => setState(() {
-            _sessionType = v ?? 'new_memorization';
-            _calculateDefaultPoints();
-          }),
-        ),
         const SizedBox(height: 14),
+        _buildSessionTypeBar(context),
+        const SizedBox(height: 12),
 
-        // Numerical Points Input (Ministerial Text Field)
-        MinisterialTextField(
-          label: 'النقاط المستحقة للطالب',
-          isRequired: true,
+        // النقاط والملاحظات
+        TextField(
           controller: _memPointsCtrl,
           keyboardType: TextInputType.number,
-          prefixIcon: Icon(Icons.stars, color: AppColors.gold, size: 20),
-          helperText: 'نقاط رقمية حرة يحددها الشيخ تقديراً لجهد الطالب وإتقانه',
+          style: AppTypography.font(fontSize: 14, color: textPrimary),
+          decoration: adminInputDecoration(
+            context,
+            label: 'النقاط المستحقة',
+            prefixIcon: Icons.stars_rounded,
+            prefixIconColor: AppColors.goldDark,
+          ),
         ),
-        const SizedBox(height: 14),
-
-        // Notes (Ministerial Text Field)
-        MinisterialTextField(
-          label: 'ملاحظات وتوجيهات الشيخ للطالب',
+        const SizedBox(height: 10),
+        TextField(
           controller: _memNotesCtrl,
-          hintText: 'مثال: إتقان أحكام الغنن والمد المتصل',
-          prefixIcon: Icon(Icons.edit_note, color: AppColors.terracottaPrimary, size: 20),
+          style: AppTypography.font(fontSize: 13.8, color: textPrimary),
+          decoration: adminInputDecoration(
+            context,
+            label: 'ملاحظات (اختياري)',
+            hint: 'مثال: إتقان أحكام الغنن والمد',
+            prefixIcon: Icons.edit_note_rounded,
+          ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
-        // Toggle: Count towards general statistics & leaderboard
+        // احتساب في الإحصائيات (سويتش واضح وأنيق)
         Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: _memCountsTowardsStatistics
-                ? AppColors.terracottaPrimary.withValues(alpha: 0.08)
-                : Colors.amber.withValues(alpha: 0.08),
+                ? primary.withValues(alpha: isDark ? 0.12 : 0.06)
+                : Colors.amber.withValues(alpha: isDark ? 0.12 : 0.08),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: _memCountsTowardsStatistics
-                  ? AppColors.terracottaPrimary.withValues(alpha: 0.3)
-                  : Colors.amber.shade400,
+                  ? primary.withValues(alpha: isDark ? 0.34 : 0.24)
+                  : Colors.amber.shade600.withValues(alpha: 0.45),
             ),
           ),
-          child: SwitchListTile(
-            value: _memCountsTowardsStatistics,
-            onChanged: (val) => setState(() => _memCountsTowardsStatistics = val),
-            title: Text(
-              'احتساب هذا التسميع ضمن الإحصائيات العامة للطالب',
-              style: GoogleFonts.cairo(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-            subtitle: Text(
-              _memCountsTowardsStatistics
-                  ? 'مفعّل: يُحسب في خطة ختمة المصحف والنقاط والترتيب العام'
-                  : 'معطّل: يُحفظ في سجل الطالب فقط ولا يدخل في إحصائيات الختمة أو الترتيب العام',
-              style: GoogleFonts.cairo(fontSize: 11, color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-            ),
-            activeThumbColor: AppColors.terracottaPrimary,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _memCountsTowardsStatistics
+                      ? 'يُحتسب في الإحصائيات والترتيب'
+                      : 'سجل خاص (خارج الإحصائيات)',
+                  style: AppTypography.font(
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
+                ),
+              ),
+              Switch(
+                value: _memCountsTowardsStatistics,
+                activeThumbColor: Colors.white,
+                activeTrackColor: primary,
+                inactiveThumbColor: isDark ? Colors.white70 : Colors.white,
+                inactiveTrackColor: isDark
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : Colors.black.withValues(alpha: 0.18),
+                trackOutlineColor:
+                    const WidgetStatePropertyAll(Colors.transparent),
+                onChanged: (val) =>
+                    setState(() => _memCountsTowardsStatistics = val),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
 
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
             onPressed: () => _handleSave(context, data),
-            icon: const Icon(Icons.save),
-            label: Text('حفظ تسميع القرآن ورصد النقاط', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+            icon: const Icon(Icons.check_circle_outline_rounded, size: 19),
+            label: Text(
+              'حفظ تسميع القرآن ورصد النقاط',
+              style: AppTypography.font(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.obsidianEspresso,
+              backgroundColor: primary,
               foregroundColor: Colors.white,
+              elevation: 0,
               shape: const StadiumBorder(),
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(vertical: 13),
             ),
           ),
         ),

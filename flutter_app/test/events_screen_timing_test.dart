@@ -57,7 +57,17 @@ void main() {
     await tester.pump();
   }
 
-  double y(WidgetTester tester, String text) => tester.getTopLeft(find.text(text)).dy;
+  double y(WidgetTester tester, String text) => tester.getTopLeft(find.textContaining(text)).dy;
+
+  bool comesBefore(WidgetTester tester, String earlier, String later) {
+    final first = find.textContaining(earlier).first;
+    final second = find.textContaining(later).first;
+    final a = tester.getTopLeft(first);
+    final b = tester.getTopLeft(second);
+    if ((a.dy - b.dy).abs() > 1.0) return a.dy < b.dy;
+    final rtl = Directionality.of(tester.element(first)) == TextDirection.rtl;
+    return rtl ? a.dx > b.dx : a.dx < b.dx;
+  }
 
   testWidgets('القائمة العامة: الأقرب أولاً، المنتهي والمباشر العالق يختفيان، وموعد الجلسة القادمة ظاهر',
       (tester) async {
@@ -70,10 +80,10 @@ void main() {
 
     await pump(tester, DiscoverScreen(onOpenScanner: () {}));
 
-    expect(find.text('درس انتهى أمس'), findsNothing);
-    expect(find.text('درس سُجّل أمس وبقي مباشراً'), findsNothing);
-    expect(find.text('مباشر الآن 🔴'), findsNothing);
-    expect(y(tester, 'درس بعد ساعة'), lessThan(y(tester, 'درس بعد ثلاث ساعات')));
+    expect(find.textContaining('درس انتهى أمس'), findsNothing);
+    expect(find.textContaining('درس سُجّل أمس وبقي مباشراً'), findsNothing);
+    expect(find.text('مباشر الآن'), findsNothing);
+    expect(comesBefore(tester, 'درس بعد ساعة', 'درس بعد ثلاث ساعات'), isTrue);
 
     for (final e in [soon, later]) {
       final badge = find.byKey(ValueKey('nextSession-${e.id}'));
@@ -84,7 +94,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('درس انتهى اليوم: يبقى في آخر القائمة بشارة «مضى موعده» بلا «أنوي الحضور» ولا أسئلة',
+  testWidgets('درس انتهى اليوم: يبقى في آخر القائمة بشارة «مضى موعده» بلا «سأحضر» ولا أسئلة',
       (tester) async {
     // الساعة الثالثة عصراً من اليوم، أياً كان وقت تشغيل الاختبار
     final today = DateTime.now();
@@ -109,20 +119,23 @@ void main() {
 
     await pump(tester, DiscoverScreen(onOpenScanner: () {}));
 
-    expect(find.text('درس الظهر المنتهي'), findsOneWidget);
+    expect(find.textContaining('درس الظهر المنتهي'), findsOneWidget);
     expect(y(tester, 'درس الظهر المنتهي'), greaterThan(y(tester, 'درس العصر القادم')));
     final badge = find.byKey(ValueKey('nextSession-${past.id}'));
     expect(find.descendant(of: badge, matching: find.text('مضى موعده • اليوم 12:00 م')), findsOneWidget);
-    expect(find.text('🔒 انتهى الدرس فأُغلق باب الأسئلة'), findsOneWidget);
+    // الدرس المنتهي لا يعرض زر «اسأل» ولا «سأحضر»
+    final pastCard = find.byKey(ValueKey('lessonCard-${past.id}'));
+    expect(find.descendant(of: pastCard, matching: find.text('سأحضر')), findsNothing);
+    expect(find.descendant(of: pastCard, matching: find.text('اسأل')), findsNothing);
 
-    // «أنوي الحضور» على كل درس ظاهر إلا ما مضى موعده
+    // «سأحضر» على كل درس ظاهر إلا ما مضى موعده
     final listed = data
         .getCommunityEvents()
         .where((e) => e.isActive && e.eventStatus != 'archived' && LessonSchedule.isListed(e, threePm))
         .toList();
     final pastCount = listed.where((e) => LessonSchedule.hasEnded(e, threePm)).length;
     expect(pastCount, greaterThanOrEqualTo(1));
-    expect(find.text('أنوي الحضور'), findsNWidgets(listed.length - pastCount));
+    expect(find.text('سأحضر'), findsNWidgets(listed.length - pastCount));
 
     // وفي قائمة الإدارة: «ظاهر للجمهور حتى نهاية اليوم»
     final session = ActiveSession(
@@ -140,7 +153,7 @@ void main() {
 
     await pump(tester, DiscoverScreen(onOpenScanner: () {}));
 
-    expect(find.text('مباشر الآن 🔴'), findsOneWidget);
+    expect(find.text('مباشر الآن'), findsOneWidget);
     expect(y(tester, 'درس جارٍ'), lessThan(y(tester, 'درس العشاء بعد ساعة')));
     expect(y(tester, 'درس جارٍ'), lessThan(y(tester, 'درس بعد ساعة')));
   });

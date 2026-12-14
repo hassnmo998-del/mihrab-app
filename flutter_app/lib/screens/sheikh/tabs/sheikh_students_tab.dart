@@ -1,27 +1,33 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../presentation/widgets/profile_image_picker.dart';
-import '../../../presentation/widgets/widgets.dart';
 import '../../../services/data_service.dart';
 import '../../../widgets/manual_points_dialog.dart';
-import '../../../widgets/printable_badge_dialog.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
 class SheikhStudentsTab extends StatefulWidget {
   final Sheikh sheikh;
   final List<Student> students;
   final List<Halaqa> halaqat;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const SheikhStudentsTab({
     super.key,
     required this.sheikh,
     required this.students,
     required this.halaqat,
-    required this.isDark,
+    this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -29,14 +35,259 @@ class SheikhStudentsTab extends StatefulWidget {
 }
 
 class _SheikhStudentsTabState extends State<SheikhStudentsTab> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  bool _searchOpen = false;
   String _studentSearchQuery = '';
   String _selectedHalaqaFilter = 'all';
   String _sortBy = 'name_asc';
 
+  bool get _hasActiveFilter =>
+      _selectedHalaqaFilter != 'all' || _sortBy != 'name_asc';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      if (_searchOpen) {
+        _searchCtrl.clear();
+        _studentSearchQuery = '';
+        _searchOpen = false;
+        _searchFocus.unfocus();
+      } else {
+        _searchOpen = true;
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _dismissEmptySearch() {
+    if (_searchOpen && _studentSearchQuery.isEmpty) {
+      _searchFocus.unfocus();
+      setState(() => _searchOpen = false);
+    }
+  }
+
+  Future<void> _showFilterSheet(BuildContext context) async {
+    String tempHalaqa = _selectedHalaqaFilter;
+    String tempSort = _sortBy;
+
+    await showMihrabGlassSheet<void>(
+      context: context,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final theme = Theme.of(sheetCtx);
+          final isDark = theme.brightness == Brightness.dark;
+          final primary = theme.colorScheme.primary;
+          final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+          Widget optionTile({
+            required String label,
+            required bool selected,
+            required VoidCallback onTap,
+          }) {
+            return InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(13),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? primary.withValues(alpha: isDark ? 0.22 : 0.13)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: selected
+                        ? primary
+                        : primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                    width: selected ? 1.3 : 0.9,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.font(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                          color: selected ? primary : textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (selected)
+                      Icon(Icons.check_rounded, size: 18, color: primary),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final hasTempFilter =
+              tempHalaqa != 'all' || tempSort != 'name_asc';
+
+          return MihrabGlassSheetContainer(
+            title: 'فرز وترتيب الطلاب',
+            icon: Icons.tune_rounded,
+            headerTrailing: hasTempFilter
+                ? TextButton(
+                    onPressed: () {
+                      setSheetState(() {
+                        tempHalaqa = 'all';
+                        tempSort = 'name_asc';
+                      });
+                      setState(() {
+                        _selectedHalaqaFilter = 'all';
+                        _sortBy = 'name_asc';
+                      });
+                    },
+                    child: Text(
+                      'إعادة تعيين',
+                      style: AppTypography.font(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: primary,
+                      ),
+                    ),
+                  )
+                : null,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.halaqat.length > 1) ...[
+                  Text(
+                    'الحلقة',
+                    style: AppTypography.font(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  optionTile(
+                    label: 'جميع حلقاتي',
+                    selected: tempHalaqa == 'all',
+                    onTap: () {
+                      setSheetState(() => tempHalaqa = 'all');
+                      setState(() => _selectedHalaqaFilter = 'all');
+                    },
+                  ),
+                  for (final h in widget.halaqat) ...[
+                    const SizedBox(height: 6),
+                    optionTile(
+                      label: h.name,
+                      selected: tempHalaqa == h.id,
+                      onTap: () {
+                        setSheetState(() => tempHalaqa = h.id);
+                        setState(() => _selectedHalaqaFilter = h.id);
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                ],
+                Text(
+                  'الترتيب',
+                  style: AppTypography.font(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final entry in const [
+                  ('name_asc', 'الاسم (أ - ي)'),
+                  ('points_desc', 'النقاط (الأكثر)'),
+                  ('progress_desc', 'الإتقان (الأكثر أجزاءً)'),
+                  ('code_asc', 'الكود المعتمد'),
+                ]) ...[
+                  optionTile(
+                    label: entry.$2,
+                    selected: tempSort == entry.$1,
+                    onTap: () {
+                      setSheetState(() => tempSort = entry.$1);
+                      setState(() => _sortBy = entry.$1);
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showStudentDetailsSheet(
+    BuildContext context,
+    DataService data,
+    Student student,
+    String halaqaName,
+    int completedAjza,
+  ) {
+    final mosque = data.getMosqueById(widget.sheikh.mosqueId);
+    showMihrabQrSheet(
+      context: context,
+      title: 'بطاقة الطالب',
+      name: student.fullName,
+      subtitle:
+          '${mosque?.name ?? widget.sheikh.fullName} • $halaqaName',
+      code: student.code,
+      profileImageUrl: student.profileImageUrl,
+      details: [
+        MihrabSheetDetailItem(
+          icon: Icons.stars_rounded,
+          label: 'النقاط',
+          value: '${student.totalPoints} نقطة',
+          iconColor: AppColors.goldDark,
+        ),
+        MihrabSheetDetailItem(
+          icon: Icons.verified_outlined,
+          label: 'الإتقان',
+          value: '$completedAjza / 30 جزء',
+        ),
+        if (student.phone.trim().isNotEmpty)
+          MihrabSheetDetailItem(
+            icon: Icons.phone_outlined,
+            label: 'الهاتف',
+            value: student.phone,
+          ),
+        if (student.birthDate != null && student.birthDate!.trim().isNotEmpty)
+          MihrabSheetDetailItem(
+            icon: Icons.cake_outlined,
+            label: 'العمر',
+            value: '${student.birthDate} سنة',
+          ),
+        if (student.notes != null && student.notes!.trim().isNotEmpty)
+          MihrabSheetDetailItem(
+            icon: Icons.notes_rounded,
+            label: 'ملاحظات',
+            value: student.notes!.trim(),
+          ),
+      ],
+    );
+  }
+
   void _showAddStudentModal(BuildContext context, DataService data) {
     if (widget.halaqat.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى مراجعة مدير المسجد لتعيين حلقة لك أولاً')),
+        const SnackBar(
+          content: Text('يرجى مراجعة مدير المسجد لتعيين حلقة لك أولاً'),
+        ),
       );
       return;
     }
@@ -48,123 +299,183 @@ class _SheikhStudentsTabState extends State<SheikhStudentsTab> {
     String selectedHalaqaId = widget.halaqat.first.id;
     File? pickedImage;
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setMState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('تسجيل طالب جديد في الحلقة', style: AppTypography.dialogTitle(context)),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setMState) {
+          final theme = Theme.of(ctx);
+          final isDark = theme.brightness == Brightness.dark;
+          final primary = theme.colorScheme.primary;
+          final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+          final textSecondary =
+              isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+          return MihrabGlassSheetContainer(
+            title: 'إضافة طالب',
+            icon: Icons.person_add_outlined,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 6),
-                // مكوّن اختيار الصورة الشخصية
-                ProfileImagePicker(
-                  selectedImageFile: pickedImage,
-                  fallbackName: nameCtrl.text,
-                  radius: 44,
-                  onImageChanged: (file) => setMState(() => pickedImage = file),
+                Center(
+                  child: ProfileImagePicker(
+                    selectedImageFile: pickedImage,
+                    fallbackName: nameCtrl.text,
+                    radius: 40,
+                    onImageChanged: (file) =>
+                        setMState(() => pickedImage = file),
+                  ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم الثلاثي للطالب *'),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'الاسم الثلاثي للطالب *',
+                  ),
                   onChanged: (_) => setMState(() {}),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'رقم هاتف التواصل *'),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'رقم هاتف التواصل *',
+                    prefixIcon: Icons.phone_outlined,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: ageCtrl,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'عمر الطالب (بالسنوات)',
-                    hintText: 'مثال: 12',
-                    prefixIcon: Icon(Icons.cake_outlined, size: 20),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'عمر الطالب (بالسنوات)',
+                    hint: 'مثال: 12',
+                    prefixIcon: Icons.cake_outlined,
                   ),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: selectedHalaqaId,
-                  decoration: const InputDecoration(labelText: 'الحلقة القرآنية *'),
+                  isExpanded: true,
+                  dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'الحلقة القرآنية *',
+                    prefixIcon: Icons.groups_outlined,
+                  ),
                   items: widget.halaqat
-                      .map((h) => DropdownMenuItem(
-                    value: h.id,
-                    child: Text(h.name, style: AppTypography.bodyRegular(context)),
-                  ))
+                      .map(
+                        (h) => DropdownMenuItem(
+                          value: h.id,
+                          child: Text(
+                            h.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.font(
+                              fontSize: 13.5,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ),
+                      )
                       .toList(),
-                  onChanged: (v) => setMState(() => selectedHalaqaId = v ?? selectedHalaqaId),
+                  onChanged: (v) =>
+                      setMState(() => selectedHalaqaId = v ?? selectedHalaqaId),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: notesCtrl,
-                  decoration: const InputDecoration(labelText: 'ملاحظات وتوجيهات'),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'ملاحظات وتوجيهات',
+                  ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  'إلغاء',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
               ),
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                final phone = phoneCtrl.text.trim();
-                if (name.isEmpty || phone.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى إدخال اسم الطالب ورقم الهاتف')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                ),
+                onPressed: () {
+                  final name = nameCtrl.text.trim();
+                  final phone = phoneCtrl.text.trim();
+                  if (name.isEmpty || phone.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('يرجى إدخال اسم الطالب ورقم الهاتف'),
+                      ),
+                    );
+                    return;
+                  }
+                  final newStudent = data.addStudent(
+                    mosqueId: widget.sheikh.mosqueId,
+                    halaqaId: selectedHalaqaId,
+                    sheikhId: widget.sheikh.id,
+                    fullName: name,
+                    gender: data.branchOfMosque(widget.sheikh.mosqueId),
+                    phone: phone,
+                    birthDate: ageCtrl.text.trim().isEmpty
+                        ? null
+                        : ageCtrl.text.trim(),
+                    notes: notesCtrl.text.trim(),
+                    profileImageUrl: pickedImage?.path,
                   );
-                  return;
-                }
-                final newStudent = data.addStudent(
-                  mosqueId: widget.sheikh.mosqueId,
-                  halaqaId: selectedHalaqaId,
-                  sheikhId: widget.sheikh.id,
-                  fullName: name,
-                  // الفرع يُقرأ من المسجد: كان مثبَّتاً على 'male' فتُسجَّل الطالبة
-                  // كذكر ويظهر اسمها في ترتيب الرجال وتتلقى فعاليات الرجال.
-                  gender: data.branchOfMosque(widget.sheikh.mosqueId),
-                  phone: phone,
-                  birthDate: ageCtrl.text.trim().isEmpty ? null : ageCtrl.text.trim(),
-                  notes: notesCtrl.text.trim(),
-                  profileImageUrl: pickedImage?.path,
-                );
-                Navigator.pop(ctx);
-                final mosque = data.getMosqueById(widget.sheikh.mosqueId);
-                showDialog(
-                  context: context,
-                  builder: (_) => PrintableBadgeDialog(
-                    title: 'بطاقة الطالب والباركود المعتمد',
+                  Navigator.pop(ctx);
+                  final mosque = data.getMosqueById(widget.sheikh.mosqueId);
+                  showMihrabQrSheet(
+                    context: context,
+                    title: 'بطاقة الطالب',
                     name: newStudent.fullName,
-                    roleLabel: 'طالب حلقة',
-                    mosqueName: mosque?.name ?? 'المسجد',
+                    subtitle: mosque?.name ?? widget.sheikh.fullName,
                     code: newStudent.code,
                     profileImageUrl: newStudent.profileImageUrl,
+                  );
+                },
+                child: Text(
+                  'تسجيل الطالب',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
-                );
-              },
-              child: Text('تسجيل الطالب', style: AppTypography.buttonText()),
-            ),
-          ],
-        ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  void _showEditStudentModal(BuildContext context, DataService data, Student student) {
+  void _showEditStudentModal(
+    BuildContext context,
+    DataService data,
+    Student student,
+  ) {
     final nameCtrl = TextEditingController(text: student.fullName);
     final phoneCtrl = TextEditingController(text: student.phone);
     final ageCtrl = TextEditingController(text: student.birthDate ?? '');
@@ -173,487 +484,518 @@ class _SheikhStudentsTabState extends State<SheikhStudentsTab> {
     File? pickedImage;
     String? currentImageUrl = student.profileImageUrl;
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setMState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('تعديل بيانات الطالب', style: AppTypography.dialogTitle(context)),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setMState) {
+          final theme = Theme.of(ctx);
+          final isDark = theme.brightness == Brightness.dark;
+          final primary = theme.colorScheme.primary;
+          final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+          final textSecondary =
+              isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+          return MihrabGlassSheetContainer(
+            title: 'تعديل بيانات الطالب',
+            icon: Icons.edit_outlined,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 6),
-                ProfileImagePicker(
-                  selectedImageFile: pickedImage,
-                  initialImageUrl: currentImageUrl,
-                  fallbackName: nameCtrl.text,
-                  radius: 44,
-                  onImageChanged: (file) {
-                    setMState(() {
-                      pickedImage = file;
-                      if (file == null) currentImageUrl = null;
-                    });
-                  },
+                Center(
+                  child: ProfileImagePicker(
+                    selectedImageFile: pickedImage,
+                    initialImageUrl: currentImageUrl,
+                    fallbackName: nameCtrl.text,
+                    radius: 40,
+                    onImageChanged: (file) {
+                      setMState(() {
+                        pickedImage = file;
+                        if (file == null) currentImageUrl = null;
+                      });
+                    },
+                  ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم الكامل *'),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'الاسم الكامل *',
+                  ),
                   onChanged: (_) => setMState(() {}),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'رقم هاتف التواصل *'),
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'رقم هاتف التواصل *',
+                    prefixIcon: Icons.phone_outlined,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: ageCtrl,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'عمر الطالب (بالسنوات)',
-                    hintText: 'مثال: 12',
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    ctx,
+                    label: 'عمر الطالب (بالسنوات)',
+                    hint: 'مثال: 12',
+                    prefixIcon: Icons.cake_outlined,
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (widget.halaqat.length > 1)
+                if (widget.halaqat.length > 1) ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    initialValue: widget.halaqat.any((h) => h.id == selectedHalaqaId)
-                        ? selectedHalaqaId
-                        : widget.halaqat.first.id,
-                    decoration: const InputDecoration(labelText: 'الحلقة'),
+                    initialValue:
+                        widget.halaqat.any((h) => h.id == selectedHalaqaId)
+                            ? selectedHalaqaId
+                            : widget.halaqat.first.id,
+                    isExpanded: true,
+                    dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+                    decoration: adminInputDecoration(
+                      ctx,
+                      label: 'الحلقة',
+                      prefixIcon: Icons.groups_outlined,
+                    ),
                     items: widget.halaqat
-                        .map((h) => DropdownMenuItem(
-                      value: h.id,
-                      child: Text(h.name, style: AppTypography.bodyRegular(context)),
-                    ))
+                        .map(
+                          (h) => DropdownMenuItem(
+                            value: h.id,
+                            child: Text(
+                              h.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.font(
+                                fontSize: 13.5,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ),
+                        )
                         .toList(),
-                    onChanged: (v) => setMState(() => selectedHalaqaId = v ?? selectedHalaqaId),
+                    onChanged: (v) => setMState(
+                      () => selectedHalaqaId = v ?? selectedHalaqaId,
+                    ),
                   ),
+                ],
                 const SizedBox(height: 12),
-                TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'ملاحظات')),
+                TextField(
+                  controller: notesCtrl,
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(ctx, label: 'ملاحظات'),
+                ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  'إلغاء',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
               ),
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                final phone = phoneCtrl.text.trim();
-                if (name.isEmpty || phone.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى إدخال اسم الطالب ورقم الهاتف')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                ),
+                onPressed: () {
+                  final name = nameCtrl.text.trim();
+                  final phone = phoneCtrl.text.trim();
+                  if (name.isEmpty || phone.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('يرجى إدخال اسم الطالب ورقم الهاتف'),
+                      ),
+                    );
+                    return;
+                  }
+                  final finalPath =
+                      pickedImage != null ? pickedImage!.path : currentImageUrl;
+                  data.updateStudent(
+                    studentId: student.id,
+                    fullName: name,
+                    halaqaId: selectedHalaqaId,
+                    phone: phone,
+                    birthDate: ageCtrl.text.trim().isEmpty
+                        ? null
+                        : ageCtrl.text.trim(),
+                    notes: notesCtrl.text.trim(),
+                    profileImageUrl: finalPath,
                   );
-                  return;
-                }
-                final finalPath = pickedImage != null ? pickedImage!.path : currentImageUrl;
-                data.updateStudent(
-                  studentId: student.id,
-                  fullName: name,
-                  halaqaId: selectedHalaqaId,
-                  phone: phone,
-                  birthDate: ageCtrl.text.trim().isEmpty ? null : ageCtrl.text.trim(),
-                  notes: notesCtrl.text.trim(),
-                  profileImageUrl: finalPath,
-                );
-                Navigator.pop(ctx);
-              },
-              child: Text('حفظ التعديلات', style: AppTypography.buttonText()),
-            ),
-          ],
-        ),
+                  Navigator.pop(ctx);
+                },
+                child: Text(
+                  'حفظ التعديلات',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  void _confirmDeleteStudent(BuildContext context, DataService data, Student student) {
-    showDialog(
+  Future<void> _confirmDeleteStudent(
+    BuildContext context,
+    DataService data,
+    Student student,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
       context: context,
-      builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('تأكيد الحذف', style: AppTypography.dialogTitle(context)),
-        content: Text(
-          'هل تريد حذف الطالب "${student.fullName}"؟',
-          style: AppTypography.verveSubtitle(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dCtx),
-            child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              data.deleteStudent(student.id);
-              Navigator.pop(dCtx);
-            },
-            child: Text('حذف', style: AppTypography.buttonText()),
-          ),
-        ],
-      ),
+      title: 'حذف الطالب',
+      message: 'هل تريد حذف الطالب "${student.fullName}"؟',
+      confirmLabel: 'حذف',
     );
+    if (confirmed == true) {
+      data.deleteStudent(student.id);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Header Row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Text(
-                'طلاب حلقة ${widget.sheikh.fullName} (${widget.students.length})',
-                style: AppTypography.verveHeaderTitle(context),
-              ),
-              ElevatedButton.icon(
-                onPressed: () => _showAddStudentModal(context, data),
-                icon: const Icon(Icons.person_add, size: 18),
-                label: Text('تسجيل طالب جديد', style: AppTypography.buttonText()),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.terracottaPrimary,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+    final halaqaNameById = {for (final h in widget.halaqat) h.id: h.name};
+
+    var filtered = widget.students;
+    if (_selectedHalaqaFilter != 'all') {
+      filtered =
+          filtered.where((s) => s.halaqaId == _selectedHalaqaFilter).toList();
+    }
+    if (_studentSearchQuery.isNotEmpty) {
+      final q = _studentSearchQuery.toLowerCase();
+      filtered = filtered
+          .where(
+            (s) =>
+                s.fullName.toLowerCase().contains(q) ||
+                s.code.toLowerCase().contains(q),
+          )
+          .toList();
+    }
+
+    filtered = List<Student>.from(filtered);
+    switch (_sortBy) {
+      case 'name_asc':
+        filtered.sort((a, b) => a.fullName.compareTo(b.fullName));
+        break;
+      case 'points_desc':
+        filtered.sort((a, b) => b.totalPoints.compareTo(a.totalPoints));
+        break;
+      case 'progress_desc':
+        filtered.sort((a, b) {
+          final countA = data.getStudentCompletedAjzaCount(a.id);
+          final countB = data.getStudentCompletedAjzaCount(b.id);
+          return countB.compareTo(countA);
+        });
+        break;
+      case 'code_asc':
+        filtered.sort((a, b) => a.code.compareTo(b.code));
+        break;
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _dismissEmptySearch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AdminSectionHeader(
+            title: 'طلاب الحلقة',
+            count: filtered.length,
+            onBack: widget.onBack,
+            bottomRow: Row(
+              children: [
+                AdminHeaderIconPill(
+                  key: const ValueKey('sheikhStudentsSearchToggle'),
+                  tooltip: 'بحث',
+                  icon: Icons.search_rounded,
+                  active: _searchOpen || _studentSearchQuery.isNotEmpty,
+                  onTap: _toggleSearch,
+                ),
+                const SizedBox(width: 8),
+                AdminHeaderIconPill(
+                  key: const ValueKey('sheikhStudentsFilterButton'),
+                  tooltip: 'فرز وترتيب',
+                  icon: Icons.tune_rounded,
+                  active: _hasActiveFilter,
+                  showActiveDot: _hasActiveFilter,
+                  onTap: () => _showFilterSheet(context),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: AdminHeaderActionPill(
+                    key: const ValueKey('sheikhAddStudentButton'),
+                    label: 'إضافة طالب',
+                    icon: Icons.add_rounded,
+                    filled: true,
+                    onTap: () => _showAddStudentModal(context, data),
+                  ),
+                ),
+              ],
+            ),
+            extraBelow: AnimatedCrossFade(
+              duration: const Duration(milliseconds: 200),
+              crossFadeState: _searchOpen
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              firstChild: const SizedBox.shrink(),
+              secondChild: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: TextField(
+                  key: const ValueKey('sheikhStudentsSearchField'),
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  onChanged: (v) =>
+                      setState(() => _studentSearchQuery = v.trim()),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: 'بحث باسم الطالب أو الكود...',
+                    prefixIcon: Icons.search_rounded,
+                  ).copyWith(
+                    suffixIcon: _studentSearchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _studentSearchQuery = '');
+                            },
+                          )
+                        : null,
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
 
-        // Verve Minimal Note
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            'سجل طلاب الحلقة ومتابعة إتقان الأجزاء والنقاط التراكمية مع إمكانية طباعة بطاقات الاعتماد والباركود.',
-            style: AppTypography.verveSubtitle(context),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Search & Filter & Sort Row
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 650;
-
-            final searchField = TextField(
-              onChanged: (v) => setState(() => _studentSearchQuery = v.trim()),
-              decoration: const InputDecoration(
-                hintText: 'بحث باسم الطالب أو الكود...',
-                prefixIcon: Icon(Icons.search, size: 20),
-                contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-              ),
-            );
-
-            final halaqaFilter = widget.halaqat.length > 1
-                ? DropdownButtonFormField<String>(
-                    initialValue: _selectedHalaqaFilter,
-                    decoration: const InputDecoration(
-                      contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                      labelText: 'تصفية الحلقة',
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text('جميع حلقاتي', style: AppTypography.bodyRegular(context)),
-                      ),
-                      ...widget.halaqat.map((h) => DropdownMenuItem(
-                        value: h.id,
-                        child: Text(
-                          h.name,
-                          style: AppTypography.bodyRegular(context),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )),
-                    ],
-                    onChanged: (val) => setState(() => _selectedHalaqaFilter = val ?? 'all'),
-                  )
-                : null;
-
-            final sortFilter = DropdownButtonFormField<String>(
-              initialValue: _sortBy,
-              decoration: const InputDecoration(
-                contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                labelText: 'ترتيب حسب',
-              ),
-              items: [
-                DropdownMenuItem(value: 'name_asc', child: Text('الاسم (أ-ي)', style: AppTypography.bodyRegular(context))),
-                DropdownMenuItem(value: 'points_desc', child: Text('النقاط (الأكثر)', style: AppTypography.bodyRegular(context))),
-                DropdownMenuItem(value: 'progress_desc', child: Text('الإتقان (الأكثر أجزاءً)', style: AppTypography.bodyRegular(context))),
-                DropdownMenuItem(value: 'code_asc', child: Text('الكود المعتمد', style: AppTypography.bodyRegular(context))),
-              ],
-              onChanged: (val) => setState(() => _sortBy = val ?? 'name_asc'),
-            );
-
-            if (isNarrow) {
-              return Column(
-                children: [
-                  searchField,
-                  const SizedBox(height: 8),
-                  if (halaqaFilter != null)
-                    Row(
-                      children: [
-                        Expanded(child: halaqaFilter),
-                        const SizedBox(width: 8),
-                        Expanded(child: sortFilter),
-                      ],
-                    )
-                  else
-                    sortFilter,
-                ],
-              );
-            }
-
-            return Row(
-              children: [
-                Expanded(flex: 3, child: searchField),
-                if (halaqaFilter != null) ...[
-                  const SizedBox(width: 10),
-                  Expanded(flex: 2, child: halaqaFilter),
-                ],
-                const SizedBox(width: 10),
-                Expanded(flex: 2, child: sortFilter),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 14),
-
-        // Verve Minimalist List
-        Expanded(
-          child: () {
-            var filtered = widget.students;
-
-            if (_selectedHalaqaFilter != 'all') {
-              filtered = filtered.where((s) => s.halaqaId == _selectedHalaqaFilter).toList();
-            }
-            if (_studentSearchQuery.isNotEmpty) {
-              filtered = filtered
-                  .where((s) =>
-              s.fullName.contains(_studentSearchQuery) ||
-                  s.code.contains(_studentSearchQuery.toUpperCase()))
-                  .toList();
-            }
-
-            filtered = List<Student>.from(filtered);
-            switch (_sortBy) {
-              case 'name_asc':
-                filtered.sort((a, b) => a.fullName.compareTo(b.fullName));
-                break;
-              case 'points_desc':
-                filtered.sort((a, b) => b.totalPoints.compareTo(a.totalPoints));
-                break;
-              case 'progress_desc':
-                filtered.sort((a, b) {
-                  final countA = data.getStudentCompletedAjzaCount(a.id);
-                  final countB = data.getStudentCompletedAjzaCount(b.id);
-                  return countB.compareTo(countA);
-                });
-                break;
-              case 'code_asc':
-                filtered.sort((a, b) => a.code.compareTo(b.code));
-                break;
-            }
-
-            return RefreshIndicator(
+          Expanded(
+            child: RefreshIndicator(
               onRefresh: () => context.read<DataService>().syncWithSupabase(),
               child: filtered.isEmpty
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        48,
+                        16,
+                        widget.bottomPadding + 20,
+                      ),
                       children: [
-                        SizedBox(height: MediaQuery.of(context).size.height * 0.2),
                         Center(
                           child: Text(
-                            'لا يوجد طلاب مطابقين للبحث',
-                            style: AppTypography.verveSubtitle(context),
+                            'لا يوجد طلاب مطابقون للبحث',
+                            style: AppTypography.font(
+                              fontSize: 14,
+                              color: textSecondary,
+                            ),
                           ),
                         ),
                       ],
                     )
-                  : ListView.separated(
+                  : MihrabResponsiveListView(
                       physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        6,
+                        16,
+                        widget.bottomPadding + 20,
+                      ),
+                      maxColumns: 2,
+                      twoColAt: 720,
+                      maxContentWidth: 1160,
+                      horizontalGap: 12,
+                      verticalGap: 10,
                       itemCount: filtered.length,
-                      separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
                       itemBuilder: (context, idx) {
-                final student = filtered[idx];
-                final completedAjza = data.getStudentCompletedAjzaCount(student.id);
-                final serialNumber = (idx + 1).toString().padLeft(2, '0');
+                        final student = filtered[idx];
+                        final completedAjza =
+                            data.getStudentCompletedAjzaCount(student.id);
+                        final halaqaName =
+                            halaqaNameById[student.halaqaId] ?? 'الحلقة';
 
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isNarrow = constraints.maxWidth < 600;
-
-                    final serialWidget = SizedBox(
-                      width: isNarrow ? 36 : 52,
-                      child: Text(
-                        serialNumber,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: AppTypography.verveNumber(context),
-                      ),
-                    );
-
-                    final avatarWidget = ProfileImagePicker(
-                      radius: isNarrow ? 18 : 20,
-                      isEditable: false,
-                      initialImageUrl: student.profileImageUrl,
-                      fallbackName: student.fullName,
-                      onImageChanged: (_) {},
-                    );
-
-                    final nameWidget = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          student.fullName,
-                          style: AppTypography.verveTitle(context),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${student.phone.isNotEmpty ? "هاتف: ${student.phone} • " : ""}${student.notes != null && student.notes!.isNotEmpty ? student.notes! : "طالب مسجل في الحلقة القرآنية"}',
-                          style: AppTypography.verveSubtitle(context),
-                        ),
-                      ],
-                    );
-
-                    final badgesWidget = Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        UnifiedBadge(
-                          label: 'كود: ${student.code}',
-                          backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                          textColor: AppColors.terracottaPrimary,
-                        ),
-                        UnifiedBadge(
-                          label: '${student.totalPoints} نقطة',
-                          backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                          textColor: AppColors.goldDark,
-                        ),
-                        UnifiedBadge(
-                          label: '$completedAjza / 30 جزء',
-                          backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-                          textColor: isDark ? Colors.white70 : AppColors.obsidianEspresso,
-                        ),
-                      ],
-                    );
-
-                    final actionsWidget = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'وضع نقاط يدوي (إضافة / خصم)',
-                          icon: Icon(Icons.exposure, color: AppColors.goldDark, size: 20),
-                          onPressed: () => showManualPointsDialog(
-                            context: context,
-                            student: student,
-                            actorName: 'الشيخ ${widget.sheikh.fullName}',
+                        return AdminCalmCard(
+                          onTap: () => _showStudentDetailsSheet(
+                            context,
+                            data,
+                            student,
+                            halaqaName,
+                            completedAjza,
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'تعديل بيانات الطالب',
-                          icon: Icon(Icons.edit_outlined, color: AppTheme.gold, size: 20),
-                          onPressed: () => _showEditStudentModal(context, data, student),
-                        ),
-                        IconButton(
-                          tooltip: 'بطاقة الطالب الرقمية / QR',
-                          icon: Icon(Icons.qr_code, color: AppColors.terracottaPrimary, size: 20),
-                          onPressed: () {
-                            showDialog(
-                              context: context,
-                              builder: (_) => PrintableBadgeDialog(
-                                title: 'بطاقة الطالب الرسمية',
-                                name: student.fullName,
-                                roleLabel: student.gender == 'female' ? 'طالبة في الحلقة' : 'طالب في الحلقة',
-                                mosqueName: widget.sheikh.fullName,
-                                code: student.code,
+                          padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ProfileImagePicker(
+                                    radius: 21,
+                                    isEditable: false,
+                                    initialImageUrl: student.profileImageUrl,
+                                    fallbackName: student.fullName,
+                                    onImageChanged: (_) {},
+                                  ),
+                                  const SizedBox(width: 11),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                student.fullName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.font(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 9,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.gold
+                                                    .withValues(
+                                                  alpha: isDark ? 0.18 : 0.14,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                '${student.totalPoints} نقطة',
+                                                style: AppTypography.font(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: isDark
+                                                      ? AppColors.goldLight
+                                                      : AppColors.goldDark,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          halaqaName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.font(
+                                            fontSize: 12.2,
+                                            fontWeight: FontWeight.w600,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                            );
-                          },
-                        ),
-                        IconButton(
-                          tooltip: 'حذف',
-                          icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
-                          onPressed: () => _confirmDeleteStudent(context, data, student),
-                        ),
-                      ],
-                    );
-
-                    if (isNarrow) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                serialWidget,
-                                const SizedBox(width: 6),
-                                avatarWidget,
-                                const SizedBox(width: 10),
-                                Expanded(child: nameWidget),
-                                actionsWidget,
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(start: 42),
-                              child: badgesWidget,
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          serialWidget,
-                          const SizedBox(width: 8),
-                          avatarWidget,
-                          const SizedBox(width: 12),
-                          Expanded(flex: 3, child: nameWidget),
-                          Expanded(flex: 4, child: badgesWidget),
-                          actionsWidget,
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
+                              const SizedBox(height: 10),
+                              Divider(
+                                height: 1,
+                                thickness: 0.75,
+                                color: primary.withValues(
+                                  alpha: isDark ? 0.18 : 0.12,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  AdminCardIconAction(
+                                    icon: Icons.exposure_rounded,
+                                    tooltip: 'وضع نقاط يدوي (إضافة / خصم)',
+                                    color: AppColors.goldDark,
+                                    onPressed: () => showManualPointsDialog(
+                                      context: context,
+                                      student: student,
+                                      actorName:
+                                          'الشيخ ${widget.sheikh.fullName}',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  AdminCardIconAction(
+                                    icon: Icons.edit_outlined,
+                                    tooltip: 'تعديل بيانات الطالب',
+                                    color: primary,
+                                    onPressed: () => _showEditStudentModal(
+                                      context,
+                                      data,
+                                      student,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  AdminCardIconAction(
+                                    icon: Icons.qr_code_2_rounded,
+                                    tooltip: 'بطاقة الطالب الرقمية / QR',
+                                    color: primary,
+                                    onPressed: () => _showStudentDetailsSheet(
+                                      context,
+                                      data,
+                                      student,
+                                      halaqaName,
+                                      completedAjza,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  AdminCardIconAction(
+                                    icon: Icons.delete_outline_rounded,
+                                    tooltip: 'حذف',
+                                    color: Colors.redAccent,
+                                    onPressed: () => _confirmDeleteStudent(
+                                      context,
+                                      data,
+                                      student,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
-          );
-        }(),
+          ),
+        ],
       ),
-    ],
-  );
-}
+    );
+  }
 }

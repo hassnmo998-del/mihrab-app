@@ -81,20 +81,26 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // 130% option must NOT exist
+      // 130% and 115% options must NOT exist
       expect(find.text('كبير جداً (130%)'), findsNothing);
+      expect(find.text('كبير (115%)'), findsNothing);
+      expect(find.text('افتراضي (100%)'), findsNothing);
 
-      // Remaining options must exist
-      expect(find.text('صغير (85%)'), findsOneWidget);
-      expect(find.text('افتراضي (100%)'), findsOneWidget);
-      expect(find.text('كبير (115%)'), findsOneWidget);
+      // Only صغير (0.85) and كبير (1.0) must exist
+      expect(find.text('صغير'), findsOneWidget);
+      expect(find.text('كبير'), findsOneWidget);
     });
 
-    test('ThemeCubit clamps fontScale to 1.15 max', () {
+    test('ThemeCubit clamps fontScale to 1.0 max on mobile and 1.15 max on desktop', () {
       final cubit = sl<ThemeCubit>();
       cubit.setFontScale(1.30);
       expect(cubit.state.fontScale, lessThanOrEqualTo(1.15));
       expect(cubit.state.fontScale, equals(1.15));
+      expect(ThemeCubit.clampScaleForWidth(cubit.state.fontScale, 360), equals(1.0));
+      expect(ThemeCubit.clampScaleForWidth(cubit.state.fontScale, 1366), equals(1.15));
+
+      cubit.setFontScale(0.85);
+      expect(cubit.state.fontScale, equals(0.85));
 
       cubit.setFontScale(1.0);
       expect(cubit.state.fontScale, equals(1.0));
@@ -250,7 +256,7 @@ void main() {
       );
 
       await tester.pump();
-      expect(find.text('بوصلة القبلة التفاعلية الحية'), findsOneWidget);
+      expect(find.text('اتجاه القبلة'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -271,7 +277,9 @@ void main() {
       );
 
       await tester.pump();
-      await tester.enterText(find.byType(TextField), 'الذاريات');
+      await tester.tap(find.byKey(const ValueKey('quranIndexSearchToggle')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('quranIndexSearchField')), 'الذاريات');
       await tester.pump();
 
       expect(find.text('سورة الذاريات'), findsOneWidget);

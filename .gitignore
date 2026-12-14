@@ -42,6 +42,7 @@ flutter_app/macos/Flutter/ephemeral/
 .idea/
 .vscode/
 .claude/
+.agents/
 *.iml
 .DS_Store
 Thumbs.db

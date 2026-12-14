@@ -164,7 +164,7 @@ void main() {
       expect(find.text('تسجيل المساجد الجديدة يتطلب اعتماد المشرف العام'), findsOneWidget);
     });
 
-    testWidgets('MosqueAdminScreen renders 9 tabs when admin session active', (tester) async {
+    testWidgets('MosqueAdminScreen renders 12 hub section cards when admin session active', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'mosque_admin',
@@ -178,16 +178,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AdminHeaderBanner), findsOneWidget);
-      expect(find.byType(TabBar), findsOneWidget);
-      expect(find.text('المشايخ والمعلمات'), findsOneWidget);
-      expect(find.text('الحلقات القرآنية'), findsOneWidget);
-      expect(find.text('إدارة الطلاب'), findsOneWidget);
-      expect(find.text('الدورات الاستثنائية'), findsOneWidget);
-      expect(find.text('رحلات وأنشطة المسجد'), findsOneWidget);
-      expect(find.text('المناهج والمتون'), findsOneWidget);
-      expect(find.text('بنك الجوائز'), findsOneWidget);
-      expect(find.text('لوحة المتابعة الشاملة'), findsOneWidget);
-      expect(find.text('الفعاليات ومجالس العلم'), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.text('مشايخ المسجد'), findsOneWidget);
+      expect(find.text('حلقات المسجد'), findsOneWidget);
+      expect(find.text('طلاب المسجد'), findsOneWidget);
+      expect(find.text('الدورات'), findsOneWidget);
+      expect(find.text('رسائل الطلاب'), findsOneWidget);
+      expect(find.text('المتون والمناهج'), findsOneWidget);
+      expect(find.text('المبادرات'), findsOneWidget);
+      expect(find.text('الرحلات'), findsOneWidget);
+      expect(find.text('الجوائز'), findsOneWidget);
+      expect(find.text('الفعاليات العامة'), findsOneWidget);
+      expect(find.text('جدول المتابعة الشاملة'), findsOneWidget);
+      expect(find.text('تصميم البطاقات'), findsOneWidget);
     });
 
     testWidgets('SheikhScreen renders locked view when no sheikh session', (tester) async {
@@ -199,7 +202,7 @@ void main() {
       expect(find.text('بوابة الشيخ المحفظ وإدارة الحلقة'), findsOneWidget);
     });
 
-    testWidgets('SheikhScreen renders 7 tabs when sheikh session active', (tester) async {
+    testWidgets('SheikhScreen renders Hub with 9 sections when sheikh session active', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'sheikh',
@@ -214,14 +217,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SheikhHeaderBanner), findsOneWidget);
-      expect(find.byType(TabBar), findsOneWidget);
-      expect(find.text('رصد الحضور اليومي'), findsOneWidget);
-      expect(find.text('رصد التسميع والقرآن'), findsOneWidget);
-      expect(find.text('المناهج والمتون'), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.text('رصد الحضور'), findsOneWidget);
+      expect(find.text('طلاب الحلقة'), findsOneWidget);
+      expect(find.text('التسميع'), findsOneWidget);
+      expect(find.text('المبادرات'), findsOneWidget);
+      expect(find.text('المناهج الخاصة بالحلقة'), findsOneWidget);
       expect(find.text('رحلات وأنشطة الحلقة'), findsOneWidget);
-      expect(find.text('لوحة المتابعة الشاملة'), findsOneWidget);
-      expect(find.text('طلاب الحلقة والـ QR'), findsOneWidget);
-      expect(find.text('رسائل وتواصل الأهل'), findsOneWidget);
+      expect(find.text('إدارة مجالسي العامة'), findsOneWidget);
+      expect(find.text('التواصل'), findsOneWidget);
+      expect(find.text('جدول المتابعة الشاملة'), findsOneWidget);
     });
 
     testWidgets('StudentScreen renders locked view when no student session', (tester) async {
@@ -233,7 +238,7 @@ void main() {
       expect(find.text('بوابة الطالب وولي الأمر'), findsOneWidget);
     });
 
-    testWidgets('StudentScreen renders 7 tabs when student session active', (tester) async {
+    testWidgets('StudentScreen renders 6 hub sections when student session active', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'student',
@@ -250,22 +255,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(StudentHeaderBanner), findsOneWidget);
-      expect(find.byType(TabBar), findsOneWidget);
-      expect(find.text('تقدم حفظ القرآن والمناهج'), findsOneWidget);
-      expect(find.text('سجل الحضور والالتزام'), findsOneWidget);
-      expect(find.text('رحلاتي وأنشطتي'), findsOneWidget);
-      expect(find.text('متجر الجوائز'), findsOneWidget);
-      expect(find.text('سجل النقاط '), findsOneWidget);
-      expect(find.text('تواصل مع الشيخ'), findsOneWidget);
-      expect(find.text('ترتيب الطالب'), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.text('الحفظ والمناهج'), findsOneWidget);
+      expect(find.text('الحضور والالتزام'), findsOneWidget);
+      expect(find.text('الجوائز'), findsOneWidget);
+      expect(find.text('سجل النقاط'), findsOneWidget);
+      expect(find.text('الرحلات والأنشطة'), findsOneWidget);
+      expect(find.text('التواصل'), findsOneWidget);
     });
 
     testWidgets('CompetitionScreen and CashierScreen coordinators instantiate cleanly', (tester) async {
       configureViewport(tester);
       await tester.pumpWidget(buildTestScaffold(child: const CompetitionScreen()));
       await tester.pumpAndSettle();
-      expect(find.text('لوحة الترتيب '), findsWidgets);
-      expect(find.text('الدورات الاستثنائية'), findsOneWidget);
+      expect(find.text('الأبطال'), findsWidgets);
+      expect(find.byKey(const ValueKey('competitionSearchButton')), findsOneWidget);
+      expect(find.byKey(const ValueKey('competitionFilterButton')), findsOneWidget);
 
       dataService.setRoleSession(ActiveSession(
         role: 'cashier',
@@ -277,7 +282,7 @@ void main() {
 
       await tester.pumpWidget(buildTestScaffold(child: const CashierScreen()));
       await tester.pumpAndSettle();
-      expect(find.text('بوابة الصراف المعتمد'), findsOneWidget);
+      expect(find.text('صراف الجوائز'), findsOneWidget);
       expect(find.text('مسح باركود الطالب'), findsOneWidget);
     });
   });
@@ -295,9 +300,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(testSheikh.fullName), findsOneWidget);
-      // القائمة صارت تحريرية بفواصل بدل البطاقات
       expect(find.byType(ListView), findsOneWidget);
-      expect(find.text('01'), findsOneWidget);
+      expect(find.text('01'), findsNothing);
     });
 
     testWidgets('AdminHalaqatTab instantiates and displays halaqat list', (tester) async {
@@ -411,7 +415,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('الدروس والفعاليات العامة للمسجد'), findsOneWidget);
+      expect(find.text('الفعاليات العامة'), findsOneWidget);
     });
   });
 
@@ -448,7 +452,7 @@ void main() {
 
       expect(find.byType(SheikhQuranRecitationInputs), findsOneWidget);
       expect(find.byType(SheikhTodayRecitationsCard), findsOneWidget);
-      expect(find.text('تسجيل جلسة تسميع ومنهج'), findsOneWidget);
+      expect(find.text('التسميع'), findsOneWidget);
     });
 
     testWidgets('SheikhTracksTab instantiates and displays curriculum tracks', (tester) async {
@@ -522,11 +526,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // التبويب صار قائمة محادثات لأولياء الأمور بدل نموذج إرسال مفرد
-      expect(
-        find.textContaining('محادثات أولياء الأمور والطلاب'),
-        findsOneWidget,
-      );
+      expect(find.text('التواصل'), findsOneWidget);
     });
   });
 
@@ -542,7 +542,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('متابعة الحفظ في الأجزاء الثلاثين'), findsOneWidget);
+      expect(find.text('الأجزاء الثلاثون'), findsOneWidget);
+      expect(find.byKey(const ValueKey('studentAjzaGrid')), findsOneWidget);
     });
 
     testWidgets('StudentAttendanceTab displays commitment statistics', (tester) async {
@@ -555,7 +556,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('سجل الالتزام والحضور بالحلقة'), findsOneWidget);
+      expect(find.text('الدوام العادي'), findsOneWidget);
     });
 
     testWidgets('StudentTripsTab displays targeted student trips and baggage items', (tester) async {
@@ -615,8 +616,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('حفظ سورة الملك كاملة'), findsOneWidget);
-      // صيغة النقاط صارت '+25 نقطة 🪙'
-      expect(find.text('+25 نقطة 🪙'), findsOneWidget);
+      expect(find.text('+25 نقطة'), findsOneWidget);
     });
 
     testWidgets('StudentContactTab displays sheikh contact information', (tester) async {

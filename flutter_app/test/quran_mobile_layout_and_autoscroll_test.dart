@@ -107,7 +107,7 @@ void main() {
       expect(find.text('عبد الباسط عبد الصمد'), findsOneWidget);
     });
 
-    testWidgets('QuranPageMushafView renders on mobile without overflow and includes bottom slider in scroll', (tester) async {
+    testWidgets('QuranPageMushafView renders on mobile without overflow, removes bottom slider, and shows compact page pill', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -131,10 +131,11 @@ void main() {
 
       expect(tester.takeException(), isNull);
 
-      // The bottom slider controls are present
+      // الشريط السفلي للتمرير أُزيل لإتاحة مساحة أوسع للقراءة، مع إبقاء رقم الصفحة خفيفاً في السطر العلوي
+      expect(find.byType(Slider), findsNothing);
+      expect(find.byIcon(Icons.arrow_back_ios_rounded), findsNothing);
+      expect(find.byIcon(Icons.arrow_forward_ios_rounded), findsNothing);
       expect(find.text('2 / 604'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_back_ios_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_forward_ios_rounded), findsOneWidget);
     });
   });
 }

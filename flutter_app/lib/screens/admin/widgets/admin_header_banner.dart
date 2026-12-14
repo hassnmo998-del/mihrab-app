@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../widgets/printable_badge_dialog.dart';
-import '../../../widgets/qr_dialogs.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
+import '../../../presentation/widgets/mihrab_icons.dart';
+import '../../../services/data_service.dart';
+import 'admin_glass_sheets.dart';
 import 'mosque_info_edit_dialog.dart';
 import 'women_branch_provision_dialog.dart';
 
+/// الترويسة العلوية لشاشة إدارة المسجد بالتدرج المدمج في خلفية الشاشة:
+/// اسم المسجد فقط + أزرار (إعداد التبرع، التعديل، القسم النسائي، باركود الإدارة، باركود الصراف)
+/// بلا كرت منفصل وبلا شارات أو سطر موقع زائد.
 class AdminHeaderBanner extends StatelessWidget {
   final Mosque mosque;
   final int sheikhsCount;
@@ -21,284 +28,108 @@ class AdminHeaderBanner extends StatelessWidget {
   const AdminHeaderBanner({
     super.key,
     required this.mosque,
-    required this.sheikhsCount,
-    required this.halaqatCount,
-    required this.studentsCount,
-    required this.coursesCount,
-    required this.tripsCount,
-    required this.tracksCount,
-    required this.rewardsCount,
-    required this.eventsCount,
-    required this.isDark,
+    this.sheikhsCount = 0,
+    this.halaqatCount = 0,
+    this.studentsCount = 0,
+    this.coursesCount = 0,
+    this.tripsCount = 0,
+    this.tracksCount = 0,
+    this.rewardsCount = 0,
+    this.eventsCount = 0,
+    this.isDark = false,
   });
-
-  Widget _buildVerveStatItem({
-    required String value,
-    required String label,
-    required Color valueColor,
-  }) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                style: AppTypography.font(
-                  fontSize: 28,
-                  height: 1.1,
-                  fontWeight: FontWeight.bold,
-                  color: valueColor,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                style: AppTypography.font(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
-    final dividerColor = isDark ? Colors.white12 : const Color(0x1F2A211D);
+    final data = context.watch<DataService>();
+    final theme = Theme.of(context);
+    final effectiveDark = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = effectiveDark ? Colors.white : AppColors.lightTextPrimary;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Hero Mosque Header Banner
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: AppColors.sunsetTwilightGradient,
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: AppShadows.heroBanner,
-          ),
+    return Container(
+      decoration: MihrabGlass.pageTopGradient(context),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1160),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 10,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(AppRadius.rPill),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.verified, color: AppColors.goldBright, size: 14),
-                        const SizedBox(width: 6),
-                        Text(
-                          mosque.gender == 'female' ? 'مجمع نسائي معتمد' : 'مسجد معتمد رسمياً',
-                          style: AppTypography.font(
-                            color: AppColors.goldBright,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Header Action Buttons
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      IconButton(
-                        tooltip: 'تعديل معلومات المسجد',
-                        icon: const Icon(Icons.edit_outlined, color: Colors.white, size: 24),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.15),
-                          shape: const CircleBorder(),
-                        ),
-                        onPressed: () => MosqueInfoEditDialog.show(context, mosque),
-                      ),
-                      IconButton(
-                        tooltip: 'بطاقة مدير المسجد والباركود',
-                        icon: const Icon(Icons.badge_outlined, color: Colors.white, size: 24),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.15),
-                          shape: const CircleBorder(),
-                        ),
-                        onPressed: () {
-                          showDialog(
-                            context: context,
-                            builder: (_) => PrintableBadgeDialog(
-                              title: 'بطاقة مدير المسجد الرسمية',
-                              name: 'إدارة ${mosque.name}',
-                              roleLabel: 'مدير المسجد المعتمد',
-                              mosqueName: mosque.name,
-                              code: mosque.accessCode,
-                            ),
-                          );
-                        },
-                      ),
-                      // زر القسم النسائي يظهر في إدارة الرجال فقط: هو المنفذ
-                      // الوحيد لإنشاء إدارة نسائية، ولا يعرض أي بيانات للفرع
-                      // النسائي بعد إنشائه.
-                      if (!mosque.isWomenSection)
-                        IconButton(
-                          tooltip: mosque.hasWomenBranch
-                              ? 'القسم النسائي (منشأ)'
-                              : 'إنشاء إدارة القسم النسائي',
-                          // وجه محجّبة بدل علامة ♀؛ وعلامة صح صغيرة حين يكون القسم منشأً
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            alignment: Alignment.center,
-                            children: [
-                              const Text('🧕🏻', style: TextStyle(fontSize: 20, height: 1.1)),
-                              if (mosque.hasWomenBranch)
-                                PositionedDirectional(
-                                  end: -5,
-                                  bottom: -4,
-                                  child: Icon(Icons.check_circle, size: 13, color: AppColors.goldBright),
-                                ),
-                            ],
-                          ),
-                          style: IconButton.styleFrom(
-                            backgroundColor: Colors.white.withValues(alpha: 0.15),
-                            shape: const CircleBorder(),
-                          ),
-                          onPressed: () {
-                            showDialog(
-                              context: context,
-                              builder: (_) =>
-                                  WomenBranchProvisionDialog(mosqueId: mosque.id),
-                            );
-                          },
-                        ),
-                      IconButton(
-                        tooltip: 'رمز اعتماد الصراف ',
-                        icon: const Icon(Icons.point_of_sale, color: Colors.white, size: 24),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.15),
-                          shape: const CircleBorder(),
-                        ),
-                        onPressed: () {
-                          showDialog(
-                            context: context,
-                            builder: (_) => SectionQrCodeDialog(
-                              title: 'رمز اعتماد الصراف ',
-                              subtitle: 'اعطِ هذا الباركود لأمين الصندوق أو صراف المسجد لفتح واجهة صرف الجوائز للطلاب',
-                              code: mosque.effectiveCashierCode,
-                              icon: Icons.point_of_sale,
-                              primaryColor: AppColors.gold,
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                mosque.name,
-                style: AppTypography.font(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  height: 1.25,
+          Text(
+            mosque.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.font(
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+              height: 1.25,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AdminHeaderActionPill(
+                key: const ValueKey('adminDonationSettingsButton'),
+                label: 'إعداد التبرع',
+                icon: Icons.volunteer_activism_outlined,
+                showActiveDot: mosque.isDonationEnabled,
+                onTap: () => showMihrabDonationSettingsSheet(
+                  context: context,
+                  data: data,
+                  mosque: mosque,
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                '${mosque.city} • ${mosque.address ?? "الموقع المعتمد لوزارة الأوقاف"}',
-                style: AppTypography.font(
-                  color: const Color(0xFFF9EAE1),
-                  fontSize: 14,
-                  height: 1.5,
+              AdminHeaderIconPill(
+                key: const ValueKey('adminEditMosqueButton'),
+                tooltip: 'تعديل معلومات المسجد',
+                icon: Icons.edit_outlined,
+                onTap: () => MosqueInfoEditDialog.show(context, mosque),
+              ),
+              if (!mosque.isWomenSection)
+                AdminHeaderIconPill(
+                  key: const ValueKey('adminWomenBranchButton'),
+                  tooltip: 'القسم النسائي',
+                  iconWidget: MihrabHijabIcon(size: 20, color: primary),
+                  showActiveDot: mosque.hasWomenBranch,
+                  onTap: () => WomenBranchProvisionDialog.show(context, mosque.id),
+                ),
+              AdminHeaderIconPill(
+                key: const ValueKey('adminDirectorQrButton'),
+                tooltip: 'باركود الإدارة',
+                icon: Icons.qr_code_2_rounded,
+                onTap: () => showMihrabQrSheet(
+                  context: context,
+                  title: 'باركود الإدارة',
+                  name: mosque.name,
+                  subtitle: mosque.isWomenSection ? 'مديرة القسم النسائي' : 'مدير المسجد',
+                  code: mosque.accessCode,
+                  icon: Icons.qr_code_2_rounded,
+                ),
+              ),
+              AdminHeaderIconPill(
+                key: const ValueKey('adminCashierQrButton'),
+                tooltip: 'باركود الصراف',
+                icon: Icons.point_of_sale_rounded,
+                onTap: () => showMihrabQrSheet(
+                  context: context,
+                  title: 'باركود الصراف',
+                  name: mosque.name,
+                  subtitle: 'صراف المسجد',
+                  code: mosque.effectiveCashierCode,
+                  icon: Icons.point_of_sale_rounded,
                 ),
               ),
             ],
           ),
+        ],
+      ),
         ),
-        const SizedBox(height: 16),
-
-        // Verve Open Stats Grid
-        Divider(height: 1, thickness: 0.8, color: dividerColor),
-        IntrinsicHeight(
-          child: Row(
-            children: [
-              _buildVerveStatItem(
-                value: '$sheikhsCount',
-                label: 'المحفظون',
-                valueColor: AppColors.terracottaPrimary,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$halaqatCount',
-                label: 'الحلقات',
-                valueColor: AppColors.gold,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$studentsCount',
-                label: 'الطلاب',
-                valueColor: isDark ? Colors.white : AppColors.obsidianEspresso,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$coursesCount',
-                label: 'الدورات',
-                valueColor: AppColors.terracottaPrimary,
-              ),
-            ],
-          ),
-        ),
-        Divider(height: 1, thickness: 0.8, color: dividerColor),
-        IntrinsicHeight(
-          child: Row(
-            children: [
-              _buildVerveStatItem(
-                value: '$tripsCount',
-                label: 'الرحلات',
-                valueColor: AppColors.gold,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$tracksCount',
-                label: 'المناهج',
-                valueColor: isDark ? Colors.white : AppColors.obsidianEspresso,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$rewardsCount',
-                label: 'الجوائز',
-                valueColor: AppColors.terracottaPrimary,
-              ),
-              VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-              _buildVerveStatItem(
-                value: '$eventsCount',
-                label: 'الفعاليات',
-                valueColor: AppColors.gold,
-              ),
-            ],
-          ),
-        ),
-        Divider(height: 1, thickness: 0.8, color: dividerColor),
-      ],
+      ),
     );
   }
 }

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+
+import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
-import '../../../theme/app_theme.dart';
+import '../widgets/admin_glass_sheets.dart';
 
 class AdminCourseFormDialog extends StatefulWidget {
   final Mosque mosque;
@@ -29,9 +30,9 @@ class AdminCourseFormDialog extends StatefulWidget {
     required List<Halaqa> halaqat,
     required List<Student> allStudents,
   }) {
-    return showDialog(
+    return showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => AdminCourseFormDialog(
+      builder: (_) => AdminCourseFormDialog(
         mosque: mosque,
         course: course,
         sheikhs: sheikhs,
@@ -78,6 +79,7 @@ class _AdminCourseFormDialogState extends State<AdminCourseFormDialog> {
   late final Set<String> _selectedStudentIds;
   String _studentFilter = '';
   late bool _countsTowardsQuran;
+  String? _nameError;
 
   @override
   void initState() {
@@ -119,34 +121,18 @@ class _AdminCourseFormDialogState extends State<AdminCourseFormDialog> {
     super.dispose();
   }
 
-  static String getDayName(int day) {
-    switch (day) {
-      case 6:
-        return 'السبت';
-      case 7:
-        return 'الأحد';
-      case 1:
-        return 'الإثنين';
-      case 2:
-        return 'الثلاثاء';
-      case 3:
-        return 'الأربعاء';
-      case 4:
-        return 'الخميس';
-      case 5:
-        return 'الجمعة';
-      default:
-        return '';
-    }
-  }
-
   void _save(BuildContext context) {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      setState(() => _nameError = 'اسم الدورة مطلوب');
+      return;
+    }
 
     final data = context.read<DataService>();
-    final sTimeStr = '${_startTime.hour.toString().padLeft(2, '0')}:${_startTime.minute.toString().padLeft(2, '0')}';
-    final eTimeStr = '${_endTime.hour.toString().padLeft(2, '0')}:${_endTime.minute.toString().padLeft(2, '0')}';
+    final sTimeStr =
+        '${_startTime.hour.toString().padLeft(2, '0')}:${_startTime.minute.toString().padLeft(2, '0')}';
+    final eTimeStr =
+        '${_endTime.hour.toString().padLeft(2, '0')}:${_endTime.minute.toString().padLeft(2, '0')}';
 
     if (widget.course == null) {
       data.addIntensiveCourse(
@@ -180,310 +166,471 @@ class _AdminCourseFormDialogState extends State<AdminCourseFormDialog> {
       );
       data.updateIntensiveCourse(updated);
     }
-    Navigator.pop(context);
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.course != null;
     final theme = Theme.of(context);
-    final primaryColor = theme.colorScheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(isEdit ? Icons.edit : Icons.workspace_premium, color: primaryColor),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              isEdit ? 'تعديل الدورة الاستثنائية' : 'إضافة دورة قرآنية استثنائية',
-              overflow: TextOverflow.ellipsis,
+    Widget pickerButton({
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+    }) {
+      return OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 15, color: primary),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: AppTypography.font(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
             ),
           ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 550),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: primary.withValues(alpha: isDark ? 0.34 : 0.24)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        ),
+      );
+    }
+
+    return MihrabGlassSheetContainer(
+      title: isEdit ? 'تعديل الدورة' : 'إضافة دورة قرآنية استثنائية',
+      icon: isEdit ? Icons.edit_outlined : Icons.workspace_premium_outlined,
+      maxHeightFactor: 0.90,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            style: AppTypography.font(fontSize: 14, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'اسم الدورة *',
+              hint: 'مثال: مخيم الهمة القرآني',
+              prefixIcon: Icons.workspace_premium_outlined,
+              errorText: _nameError,
+            ),
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _descCtrl,
+            style: AppTypography.font(fontSize: 14, color: textPrimary),
+            decoration: adminInputDecoration(
+              context,
+              label: 'وصف مختصر (اختياري)',
+              prefixIcon: Icons.notes_rounded,
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // فترة الدورة
+          Text(
+            'فترة الدورة',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
             children: [
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الدورة *',
-                  hintText: 'مثال: مخيم الهمة القرآني، معسكر تثبيت الأجزاء الخمسة',
+              Expanded(
+                child: pickerButton(
+                  icon: Icons.calendar_today_outlined,
+                  label: 'من: ${_startDate.year}/${_startDate.month}/${_startDate.day}',
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _startDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() {
+                        _startDate = picked;
+                        if (_endDate.isBefore(picked)) _endDate = picked;
+                      });
+                    }
+                  },
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _descCtrl,
-                decoration: const InputDecoration(labelText: 'وصف الدورة وأهدافها'),
-              ),
-              const SizedBox(height: 14),
-
-              // Dates (Start and End)
-              const Text('فترة إقامة الدورة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-              const SizedBox(height: 6),
-              Builder(
-                builder: (context) {
-                  final isNarrow = MediaQuery.sizeOf(context).width < 420;
-                  final startDateBtn = OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today, size: 14),
-                    label: Text('من: ${_startDate.year}/${_startDate.month}/${_startDate.day}', style: const TextStyle(fontSize: 11.5)),
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _startDate,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2035),
-                      );
-                      if (picked != null) setState(() => _startDate = picked);
-                    },
-                  );
-                  final endDateBtn = OutlinedButton.icon(
-                    icon: const Icon(Icons.event, size: 14),
-                    label: Text('إلى: ${_endDate.year}/${_endDate.month}/${_endDate.day}', style: const TextStyle(fontSize: 11.5)),
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _endDate,
-                        firstDate: _startDate,
-                        lastDate: DateTime(2035),
-                      );
-                      if (picked != null) setState(() => _endDate = picked);
-                    },
-                  );
-
-                  if (isNarrow) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        startDateBtn,
-                        const SizedBox(height: 6),
-                        endDateBtn,
-                      ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: pickerButton(
+                  icon: Icons.event_outlined,
+                  label: 'إلى: ${_endDate.year}/${_endDate.month}/${_endDate.day}',
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _endDate.isBefore(_startDate) ? _startDate : _endDate,
+                      firstDate: _startDate,
+                      lastDate: DateTime(2035),
                     );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: startDateBtn),
-                      const SizedBox(width: 8),
-                      Expanded(child: endDateBtn),
-                    ],
-                  );
-                },
+                    if (picked != null && mounted) {
+                      setState(() => _endDate = picked);
+                    }
+                  },
+                ),
               ),
-              const SizedBox(height: 14),
+            ],
+          ),
+          const SizedBox(height: 14),
 
-              // Scheduled Hours
-              const Text('أوقات التسميع اليومية المقررة في الدورة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-              const SizedBox(height: 6),
-              Builder(
-                builder: (context) {
-                  final isNarrow = MediaQuery.sizeOf(context).width < 420;
-                  final startTimeBtn = OutlinedButton.icon(
-                    icon: const Icon(Icons.access_time, size: 14),
-                    label: Text('البدء: ${_startTime.format(context)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () async {
-                      final picked = await showTimePicker(context: context, initialTime: _startTime);
-                      if (picked != null) setState(() => _startTime = picked);
-                    },
-                  );
-                  final endTimeBtn = OutlinedButton.icon(
-                    icon: const Icon(Icons.access_time_filled, size: 14),
-                    label: Text('الانتهاء: ${_endTime.format(context)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () async {
-                      final picked = await showTimePicker(context: context, initialTime: _endTime);
-                      if (picked != null) setState(() => _endTime = picked);
-                    },
-                  );
-
-                  if (isNarrow) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        startTimeBtn,
-                        const SizedBox(height: 6),
-                        endTimeBtn,
-                      ],
+          // أوقات التسميع
+          Text(
+            'أوقات التسميع اليومية',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: pickerButton(
+                  icon: Icons.access_time_rounded,
+                  label: 'البدء: ${_startTime.format(context)}',
+                  onPressed: () async {
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: _startTime,
                     );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: startTimeBtn),
-                      const SizedBox(width: 8),
-                      Expanded(child: endTimeBtn),
-                    ],
-                  );
+                    if (picked != null && mounted) {
+                      setState(() => _startTime = picked);
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: pickerButton(
+                  icon: Icons.access_time_filled_rounded,
+                  label: 'الانتهاء: ${_endTime.format(context)}',
+                  onPressed: () async {
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: _endTime,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _endTime = picked);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // أيام الأسبوع
+          Text(
+            'أيام الجلسات',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [6, 7, 1, 2, 3, 4, 5].map((d) {
+              final isSelected = _selectedDays.contains(d);
+              return FilterChip(
+                label: Text(AdminCourseFormDialog.getDayName(d)),
+                selected: isSelected,
+                selectedColor: primary,
+                checkmarkColor: Colors.white,
+                backgroundColor:
+                    isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+                side: BorderSide(
+                  color: isSelected
+                      ? primary
+                      : primary.withValues(alpha: isDark ? 0.30 : 0.22),
+                ),
+                labelStyle: AppTypography.font(
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: isSelected ? Colors.white : textPrimary,
+                ),
+                onSelected: (val) {
+                  setState(() {
+                    if (val) {
+                      _selectedDays.add(d);
+                    } else if (_selectedDays.length > 1) {
+                      _selectedDays.remove(d);
+                    }
+                  });
                 },
-              ),
-              const SizedBox(height: 14),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
 
-              // Days of Week
-              const Text('أيام انعقاد جلسات الدورة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [6, 7, 1, 2, 3, 4, 5].map((d) {
-                  final isSelected = _selectedDays.contains(d);
-                  final isDark = Theme.of(context).brightness == Brightness.dark;
-                  return FilterChip(
-                    label: Text(
-                      getDayName(d),
-                      style: GoogleFonts.amiri(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                        color: isSelected ? Colors.white : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-                      ),
-                    ),
-                    selected: isSelected,
-                    selectedColor: primaryColor,
-                    checkmarkColor: Colors.white,
-                    onSelected: (val) {
-                      setState(() {
-                        if (val) {
-                          _selectedDays.add(d);
-                        } else if (_selectedDays.length > 1) {
-                          _selectedDays.remove(d);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
+          // الطلاب المشاركون
+          Text(
+            'المشاركون في الدورة',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('جميع الطلاب'),
+                selected: _enrollAll,
+                selectedColor: primary,
+                checkmarkColor: Colors.white,
+                backgroundColor:
+                    isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+                side: BorderSide(
+                  color: _enrollAll
+                      ? primary
+                      : primary.withValues(alpha: isDark ? 0.30 : 0.22),
+                ),
+                labelStyle: AppTypography.font(
+                  fontSize: 12.5,
+                  fontWeight: _enrollAll ? FontWeight.w800 : FontWeight.w600,
+                  color: _enrollAll ? Colors.white : textPrimary,
+                ),
+                onSelected: (_) => setState(() => _enrollAll = true),
               ),
-              const SizedBox(height: 14),
-
-              // Enrolled Students
-              const Text('الطلاب المشاركون في الدورة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(height: 4),
-              Row(
+              ChoiceChip(
+                label: Text('طلاب محددون (${_selectedStudentIds.length})'),
+                selected: !_enrollAll,
+                selectedColor: primary,
+                checkmarkColor: Colors.white,
+                backgroundColor:
+                    isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+                side: BorderSide(
+                  color: !_enrollAll
+                      ? primary
+                      : primary.withValues(alpha: isDark ? 0.30 : 0.22),
+                ),
+                labelStyle: AppTypography.font(
+                  fontSize: 12.5,
+                  fontWeight: !_enrollAll ? FontWeight.w800 : FontWeight.w600,
+                  color: !_enrollAll ? Colors.white : textPrimary,
+                ),
+                onSelected: (_) => setState(() => _enrollAll = false),
+              ),
+            ],
+          ),
+          if (!_enrollAll) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : Colors.white.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: primary.withValues(alpha: isDark ? 0.26 : 0.18),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  ChoiceChip(
-                    label: Text(
-                      'جميع طلاب المسجد والحلقات',
-                      style: GoogleFonts.amiri(
-                        fontSize: 13,
-                        fontWeight: _enrollAll ? FontWeight.bold : FontWeight.w600,
-                        color: _enrollAll ? Colors.white : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-                      ),
-                    ),
-                    selected: _enrollAll,
-                    selectedColor: primaryColor,
-                    onSelected: (val) => setState(() => _enrollAll = true),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text(
-                      'تحديد طلاب معينين (${_selectedStudentIds.length})',
-                      style: GoogleFonts.amiri(
-                        fontSize: 13,
-                        fontWeight: !_enrollAll ? FontWeight.bold : FontWeight.w600,
-                        color: !_enrollAll ? Colors.white : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-                      ),
-                    ),
-                    selected: !_enrollAll,
-                    selectedColor: primaryColor,
-                    onSelected: (val) => setState(() => _enrollAll = false),
-                  ),
-                ],
-              ),
-              if (!_enrollAll) ...[
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              decoration: const InputDecoration(
-                                hintText: 'بحث باسم الطالب...',
-                                prefixIcon: Icon(Icons.search, size: 18),
-                                isDense: true,
-                                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              ),
-                              onChanged: (v) => setState(() => _studentFilter = v.trim().toLowerCase()),
+                      Expanded(
+                        child: TextField(
+                          style: AppTypography.font(fontSize: 13, color: textPrimary),
+                          decoration: adminInputDecoration(
+                            context,
+                            label: 'بحث باسم الطالب...',
+                            prefixIcon: Icons.search_rounded,
+                          ).copyWith(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          TextButton(
-                            onPressed: () {
-                              setState(() {
-                                if (_selectedStudentIds.length == widget.allStudents.length) {
-                                  _selectedStudentIds.clear();
-                                } else {
-                                  _selectedStudentIds.addAll(widget.allStudents.map((s) => s.id));
-                                }
-                              });
-                            },
-                            child: Text(_selectedStudentIds.length == widget.allStudents.length ? 'إلغاء الكل' : 'تحديد الكل', style: const TextStyle(fontSize: 11)),
+                          onChanged: (v) => setState(
+                            () => _studentFilter = v.trim().toLowerCase(),
                           ),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 160),
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: widget.allStudents
-                              .where((s) => _studentFilter.isEmpty || s.fullName.toLowerCase().contains(_studentFilter))
-                              .map((s) {
-                                final checked = _selectedStudentIds.contains(s.id);
-                                final halaqa = widget.halaqat.firstWhere((h) => h.id == s.halaqaId, orElse: () => Halaqa(id: '', mosqueId: '', name: ''));
-                                return CheckboxListTile(
-                                  dense: true,
-                                  title: Text(s.fullName, style: const TextStyle(fontSize: 12.5)),
-                                  subtitle: Text(halaqa.name.isNotEmpty ? 'حلقة: ${halaqa.name}' : '', style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
-                                  value: checked,
-                                  activeColor: primaryColor,
-                                  onChanged: (val) {
-                                    setState(() {
-                                      if (val == true) {
-                                        _selectedStudentIds.add(s.id);
-                                      } else {
-                                        _selectedStudentIds.remove(s.id);
-                                      }
-                                    });
-                                  },
-                                );
-                              }).toList(),
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            if (_selectedStudentIds.length ==
+                                widget.allStudents.length) {
+                              _selectedStudentIds.clear();
+                            } else {
+                              _selectedStudentIds.addAll(
+                                widget.allStudents.map((s) => s.id),
+                              );
+                            }
+                          });
+                        },
+                        child: Text(
+                          _selectedStudentIds.length == widget.allStudents.length
+                              ? 'إلغاء الكل'
+                              : 'تحديد الكل',
+                          style: AppTypography.font(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: primary,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
-              const SizedBox(height: 12),
-
-              // Counts Towards Quran
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('احتساب التسميع ضمن الـ 30 جزء الرسمية', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                subtitle: const Text('إذا عُطّل، يحصل الطالب على نقاط تنافسية فقط دون زيادة عدّاد أجزائه الرسمية', style: TextStyle(fontSize: 11)),
-                value: _countsTowardsQuran,
-                activeThumbColor: primaryColor,
-                onChanged: (val) => setState(() => _countsTowardsQuran = val),
+                  const SizedBox(height: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: widget.allStudents
+                          .where(
+                            (s) =>
+                                _studentFilter.isEmpty ||
+                                s.fullName.toLowerCase().contains(_studentFilter),
+                          )
+                          .map((s) {
+                            final checked = _selectedStudentIds.contains(s.id);
+                            final halaqa = widget.halaqat.firstWhere(
+                              (h) => h.id == s.halaqaId,
+                              orElse: () =>
+                                  Halaqa(id: '', mosqueId: '', name: ''),
+                            );
+                            return CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                s.fullName,
+                                style: AppTypography.font(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: textPrimary,
+                                ),
+                              ),
+                              subtitle: halaqa.name.isNotEmpty
+                                  ? Text(
+                                      halaqa.name,
+                                      style: AppTypography.font(
+                                        fontSize: 11.5,
+                                        color: textSecondary,
+                                      ),
+                                    )
+                                  : null,
+                              value: checked,
+                              activeColor: primary,
+                              onChanged: (val) {
+                                setState(() {
+                                  if (val == true) {
+                                    _selectedStudentIds.add(s.id);
+                                  } else {
+                                    _selectedStudentIds.remove(s.id);
+                                  }
+                                });
+                              },
+                            );
+                          })
+                          .toList(),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          ],
+          const SizedBox(height: 12),
+
+          Container(
+            decoration: BoxDecoration(
+              color: Color.alphaBlend(
+                primary.withValues(alpha: isDark ? 0.08 : 0.045),
+                isDark ? AppColors.darkCard : Colors.white,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: primary.withValues(alpha: isDark ? 0.25 : 0.16),
+              ),
+            ),
+            child: SwitchListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              title: Text(
+                'احتساب التسميع ضمن الـ 30 جزء الرسمية',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
+              ),
+              subtitle: Text(
+                'عند التعطيل تُحتسب نقاط تنافسية فقط',
+                style: AppTypography.font(
+                  fontSize: 11.5,
+                  color: textSecondary,
+                ),
+              ),
+              value: _countsTowardsQuran,
+              activeThumbColor: primary,
+              onChanged: (val) => setState(() => _countsTowardsQuran = val),
+            ),
           ),
-        ),
+        ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'إلغاء',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: textSecondary,
+            ),
+          ),
+        ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: primaryColor, foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+          ),
           onPressed: () => _save(context),
-          child: Text(isEdit ? 'حفظ التعديلات' : 'إنشاء الدورة'),
+          child: Text(
+            isEdit ? 'حفظ التعديلات' : 'إنشاء الدورة',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
         ),
       ],
     );

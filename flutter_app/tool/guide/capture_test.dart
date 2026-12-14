@@ -1,5 +1,6 @@
 // ignore_for_file: invalid_use_of_visible_for_testing_member
-// يصوّر شاشات محراب الحقيقية لدليل الإدارة، رتبةً رتبة، بالتسلسل الذي يمرّ به المستخدم فعلاً. التشغيل:
+// يصوّر شاشات محراب v2 الحقيقية لدليل الإدارة والرتب، رتبةً رتبة، بالتسلسل الذي يمرّ به المستخدم فعلاً.
+// التشغيل:
 //   flutter test tool/guide/capture_test.dart                (كل الرتب)
 //   GUIDE_ONLY=portal,admin flutter test tool/guide/capture_test.dart
 // الأجزاء: portal, superadmin, admin, women, sheikh, student, cashier
@@ -12,14 +13,19 @@ import 'package:flutter_app/core/di/injection.dart';
 import 'package:flutter_app/core/navigation/navigator_key.dart';
 import 'package:flutter_app/main.dart' show MainShell;
 import 'package:flutter_app/models/models.dart';
+import 'package:flutter_app/presentation/blocs/theme/theme_cubit.dart';
 import 'package:flutter_app/screens/discover/sheikh_live_lesson_screen.dart';
 import 'package:flutter_app/screens/super_admin_screen.dart';
 import 'package:flutter_app/services/data_service.dart';
+import 'package:flutter_app/services/help_state.dart';
 
 import 'demo_story.dart';
 import 'harness.dart';
 
-final _only = (Platform.environment['GUIDE_ONLY'] ?? '').split(',').where((e) => e.isNotEmpty).toSet();
+final _only = (Platform.environment['GUIDE_ONLY'] ?? '')
+    .split(',')
+    .where((e) => e.isNotEmpty)
+    .toSet();
 bool _want(String part) => _only.isEmpty || _only.contains(part);
 
 void main() {
@@ -38,11 +44,20 @@ void main() {
     };
     addTearDown(() => FlutterError.onError = oldOnError);
 
-    SharedPreferences.setMockInitialValues({});
+    // ثيم الإصدار الثاني الافتراضي: داكن + تيراكوتا، وبلا نوافذ ترحيب أو شارات مساعدة تغطي اللقطات
+    SharedPreferences.setMockInitialValues({
+      'v2_welcome_seen_v1': true,
+      ThemeCubit.v2DefaultThemeAppliedKey: true,
+      'is_dark_mode': true,
+      'palette_id': 'terracotta',
+    });
+    HelpState.instance.resetForTest(loaded: true, opened: true, coachSeen: true);
+
     await loadAppFonts(tester);
     await initInjection();
     final data = sl<DataService>();
     await data.completeOnboarding('personal');
+    if (!data.isDarkMode) data.toggleTheme();
     final story = seedDemoStory(data);
 
     final s = Shooter(tester, size: const Size(412, 892));
@@ -56,31 +71,49 @@ void main() {
         await body();
         stdout.writeln('✓ $name');
       } catch (e, st) {
-        stdout.writeln('✗ $name failed: $e\n${st.toString().split("\n").take(3).join("\n")}');
-        await s.closeAll(); // نافذة عالقة لا تُفسد ما بعدها
+        stdout.writeln(
+          '✗ $name failed: $e\n${st.toString().split("\n").take(3).join("\n")}',
+        );
+        await s.closeAll();
       }
     }
 
     ActiveSession adminSession() => ActiveSession(
-          role: 'mosque_admin', name: 'مدير جامع النور', code: story.mosque.accessCode,
-          mosqueId: story.mosque.id, mosqueName: story.mosque.name,
+          role: 'mosque_admin',
+          name: 'مدير جامع النور',
+          code: story.mosque.accessCode,
+          mosqueId: story.mosque.id,
+          mosqueName: story.mosque.name,
         );
     ActiveSession sheikhSession() => ActiveSession(
-          role: 'sheikh', name: story.ahmad.fullName, code: story.ahmad.code,
-          mosqueId: story.mosque.id, mosqueName: story.mosque.name, sheikhId: story.ahmad.id,
+          role: 'sheikh',
+          name: story.ahmad.fullName,
+          code: story.ahmad.code,
+          mosqueId: story.mosque.id,
+          mosqueName: story.mosque.name,
+          sheikhId: story.ahmad.id,
         );
     ActiveSession studentSession(Student st, Mosque m) => ActiveSession(
-          role: 'student', name: st.fullName, code: st.code, mosqueId: m.id, mosqueName: m.name,
-          studentId: st.id, halaqaId: st.halaqaId,
+          role: 'student',
+          name: st.fullName,
+          code: st.code,
+          mosqueId: m.id,
+          mosqueName: m.name,
+          studentId: st.id,
+          halaqaId: st.halaqaId,
         );
     ActiveSession cashierSession() => ActiveSession(
-          role: 'cashier', name: 'أبو أحمد', code: story.mosque.effectiveCashierCode,
-          mosqueId: story.mosque.id, mosqueName: story.mosque.name,
+          role: 'cashier',
+          name: 'أبو أحمد',
+          code: story.mosque.effectiveCashierCode,
+          mosqueId: story.mosque.id,
+          mosqueName: story.mosque.name,
         );
-    void lockAll() {
+    Future<void> lockAll() async {
       for (final r in ['mosque_admin', 'sheikh', 'student', 'cashier']) {
         data.disconnectRole(r);
       }
+      await s.settle(4);
     }
 
     Future<void> go(String tab) async {
@@ -111,21 +144,19 @@ void main() {
     // ═════════ بوابة الإدارة والتفويض ═════════
     if (_want('portal')) {
       await step('home_01_public', () async {
-        // الهاتف كما يصل إلى المستخدم العادي: خدمات عامة فقط، بلا أي لوحة إدارة
+        // الهاتف كما يصل إلى المستخدم العادي: خدمات عامة فقط وبلا أي لوحة إدارة
         await go('events');
         await s.snap('home_01_public');
       });
       await step('portal_01_one_role', () async {
-        // طالب واحد مفتوح فقط: البوابة بحالتها المعتادة دون إعلان «قيد التفعيل»
         data.setRoleSession(studentSession(story.omar, story.mosque));
         await go('portal');
         await s.snap('portal_01_one_role');
-        await s.scrollBy(-520);
+        await s.scrollBy(-480);
         await s.snap('portal_01b_cards');
         await s.scrollToTop();
       });
       await step('portal scanner', () async {
-        await s.scrollBy(-300);
         await tapBelow('إدارة المسجد ولجان الإشراف', 'مسح رمز QR أو إدخال الكود');
         await s.snap('portal_02_scanner');
         await s.typeInto('أدخل كود الاعتماد الممنوح لك', story.mosque.accessCode);
@@ -139,10 +170,10 @@ void main() {
         data.setRoleSession(cashierSession());
         await go('portal');
         await s.snap('portal_04_many_roles');
-        await s.scrollBy(-420);
+        await s.scrollBy(-440);
         await s.snap('portal_05_many_roles_cards');
         await s.scrollToTop();
-        lockAll();
+        await lockAll();
       });
     }
 
@@ -151,7 +182,8 @@ void main() {
       await step('superadmin screen', () async {
         data.setRoleSession(studentSession(story.omar, story.mosque));
         await go('portal');
-        appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const SuperAdminScreen()));
+        appNavigatorKey.currentState!
+            .push(MaterialPageRoute(builder: (_) => const SuperAdminScreen()));
         await s.settle(8);
         await s.snap('sa_01_panel');
         await s.tapText('توليد باركود جديد الآن');
@@ -162,7 +194,6 @@ void main() {
       });
       await step('registration flow', () async {
         await go('portal');
-        await s.scrollBy(-300);
         await tapBelow('إدارة المسجد ولجان الإشراف', 'مسح رمز QR أو إدخال الكود');
         final token = data.getRegistrationTokens().last;
         await s.typeInto('أدخل كود الاعتماد الممنوح لك', token);
@@ -177,132 +208,184 @@ void main() {
         await s.closeTop();
       });
       await closeAll();
-      lockAll();
+      await lockAll();
     }
 
-    // ═════════ مدير المسجد ═════════
+    // ═════════ مدير المسجد (الشاشة الرئيسية الجديدة: الترويسة + 12 بطاقة) ═════════
     if (_want('admin')) {
       data.setRoleSession(adminSession());
       await go('mosque_admin');
-      await step('admin_00_header', () => s.snap('admin_00_header'));
-      for (final (tip, name) in [
-        ('تعديل معلومات المسجد', 'admin_01a_edit_mosque'),
-        ('بطاقة مدير المسجد والباركود', 'admin_01b_manager_card'),
-        ('رمز اعتماد الصراف ', 'admin_01d_cashier_qr'),
+      await step('admin_00_header', () async {
+        await s.snap('admin_00_header');
+        await s.scrollBy(-480);
+        await s.snap('admin_00b_hub_scrolled');
+        await s.scrollToTop();
+      });
+      // أزرار الترويسة الخمسة
+      await step('admin_01e_donation', () async {
+        await s.tapKey('adminDonationSettingsButton');
+        await s.typeInto('اسم الحساب', 'صندوق جامع النور - شام كاش');
+        await s.typeInto('رقم حساب شام كاش أو الآيبان', '987654321');
+        await s.typeInto('مصرف التبرع', 'صيانة المسجد وحلقات القرآن');
+        await s.snap('admin_01e_donation');
+        await s.closeTop();
+      });
+      for (final (key, name) in [
+        ('adminEditMosqueButton', 'admin_01a_edit_mosque'),
+        ('adminDirectorQrButton', 'admin_01b_manager_card'),
+        ('adminCashierQrButton', 'admin_01d_cashier_qr'),
       ]) {
         await step(name, () async {
-          await s.tapTooltip(tip);
+          await s.tapKey(key);
           await s.snap(name);
           await s.closeTop();
         });
       }
-      // ── المشايخ ──
+
+      // 1. مشايخ المسجد
       await step('admin sheikhs', () async {
-        await s.tapTab('المشايخ والمعلمات');
+        await s.openSection('adminSectionCard_sheikhs');
         await s.snap('admin_02_sheikhs');
-        // بطاقة الاعتماد أولاً: بعد إغلاق نافذة الإضافة تُعاد بناء القائمة بسياق منتهٍ في وضع الـ debug
-        await s.tapIcon(Icons.qr_code);
+        await s.tapTooltip('باركود');
         await s.snap('admin_02c_sheikh_card');
-        await s.closeAll();
-        await s.tapText('إضافة شيخ جديد');
+        await s.closeTop();
+        await s.tapKey('adminAddSheikhButton');
         await s.snap('admin_02a_add_sheikh');
         await s.typeInto('الاسم الكامل *', 'الشيخ إبراهيم الدمشقي');
         await s.typeInto('رقم الهاتف *', '0933777888');
         await s.snap('admin_02b_add_sheikh_filled');
-        await s.closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      // ── الحلقات ──
+
+      // 2. حلقات المسجد
       await step('admin halaqat', () async {
-        await s.tapTab('الحلقات القرآنية');
+        await s.openSection('adminSectionCard_halaqat');
         await s.snap('admin_03_halaqat');
-        await s.tapText('إضافة حلقة جديدة');
+        await s.tapKey('adminAddHalaqaButton');
         await s.typeInto('اسم الحلقة *', 'حلقة التبيان');
         await s.snap('admin_03a_add_halaqa');
-        await s.scrollBy(-300, at: const Offset(206, 600));
+        await s.scrollBy(-280, at: const Offset(206, 560));
         await s.snap('admin_03b_add_halaqa_schedule');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      // ── الطلاب ──
+
+      // 3. طلاب المسجد
       await step('admin students', () async {
-        await s.tapTab('إدارة الطلاب');
+        await s.openSection('adminSectionCard_students');
         await s.snap('admin_04_students');
-        await s.tapText('تسجيل طالب جديد');
-        await s.typeInto('الاسم الثلاثي للطالب *', 'أحمد سامر الخطيب');
+        await s.tapKey('adminAddStudentButton');
+        await s.typeInto('الاسم الكامل للطالب *', 'أحمد سامر الخطيب');
         await s.typeInto('رقم هاتف التواصل (ولي الأمر) *', '0944321654');
-        await s.typeInto('عمر الطالب (بالسنوات)', '9');
+        await s.typeInto('العمر (بالسنوات)', '9');
         await s.snap('admin_04a_add_student');
-        await closeAll();
-        await s.tapTooltip('بطاقة الطالب الرقمية QR');
+        await s.closeTop();
+        await s.tapTooltip('باركود الطالب');
         await s.snap('admin_04b_student_card');
-        await closeAll();
+        await s.closeTop();
         await s.tapTooltip('وضع نقاط يدوي (إضافة / خصم)');
         await s.snap('admin_04c_manual_points');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      await step('admin messages', () async {
-        await s.tapTab('رسائل وتواصل الطلاب');
-        await s.snap('admin_05_messages');
-      });
+
+      // 4. الدورات
       await step('admin courses', () async {
-        await s.tapTab('الدورات الاستثنائية');
+        await s.openSection('adminSectionCard_courses');
         await s.snap('admin_06_courses');
-        await s.tapText('إضافة دورة استثنائية');
+        await s.tapKey('adminAddCourseButton');
         await s.snap('admin_06a_add_course');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      await step('admin trips', () async {
-        await s.tapTab('رحلات وأنشطة المسجد');
-        await s.snap('admin_07_trips');
-        await s.tapText('إضافة رحلة جديدة');
-        await s.snap('admin_07a_add_trip');
-        await closeAll();
+
+      // 5. رسائل الطلاب
+      await step('admin messages', () async {
+        await s.openSection('adminSectionCard_messages');
+        await s.snap('admin_05_messages');
+        await s.closeSection();
       });
+
+      // 6. المتون والمناهج
       await step('admin tracks', () async {
-        await s.tapTab('المناهج والمتون');
+        await s.openSection('adminSectionCard_tracks');
         await s.snap('admin_08_tracks');
-        await s.tapText('إضافة منهج / متن جديد');
+        await s.tapKey('adminAddTrackButton');
         await s.typeInto('اسم المنهج أو المتن *', 'متن تحفة الأطفال');
         await s.snap('admin_08a_add_track');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
+
+      // 7. المبادرات (الجديدة!)
+      await step('admin initiatives', () async {
+        await s.openSection('adminSectionCard_initiatives');
+        await s.snap('admin_13_initiatives');
+        await s.tapText('رصد الحضور والترتيب');
+        await s.snap('admin_13b_initiatives_board');
+        await s.tapKey('adminAddInitiativeButton');
+        await s.snap('admin_13a_add_initiative');
+        await s.closeTop();
+        await s.closeSection();
+      });
+
+      // 8. الرحلات
+      await step('admin trips', () async {
+        await s.openSection('adminSectionCard_trips');
+        await s.snap('admin_07_trips');
+        await s.tapKey('adminAddTripButton');
+        await s.snap('admin_07a_add_trip');
+        await s.closeTop();
+        await s.closeSection();
+      });
+
+      // 9. الجوائز
       await step('admin rewards', () async {
-        await s.tapTab('بنك الجوائز');
+        await s.openSection('adminSectionCard_rewards');
         await s.snap('admin_09_rewards');
-        await s.tapText('إضافة جائزة جديدة');
-        await s.typeInto('اسم الجائزة أو المكافأة *', 'مصحف مفسَّر');
-        await s.typeInto('سعر الجائزة بالنقاط *', '200');
+        await s.tapKey('adminAddRewardButton');
+        await s.typeInto('اسم الجائزة *', 'مصحف مفسَّر');
+        await s.typeInto('السعر بالنقاط *', '200');
         await s.snap('admin_09a_add_reward');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      await step('admin overview', () async {
-        await s.tapTab('لوحة المتابعة الشاملة');
-        await s.snap('admin_10_overview');
-        await s.scrollBy(-300);
-        await s.snap('admin_10b_overview_scrolled');
-        await s.scrollToTop();
-        await s.tapText('إعدادات');
-        await s.snap('admin_10a_shamcash');
-        await closeAll();
-      });
+
+      // 10. الفعاليات العامة
       await step('admin events', () async {
-        await s.tapTab('الفعاليات ومجالس العلم');
+        await s.openSection('adminSectionCard_events');
         await s.snap('admin_11_events');
-        await s.tapText('إعلان عن درس / مجلس');
+        await s.tapKey('adminAddPublicEventButton');
         await s.snap('admin_11a_add_event');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
+
+      // 11. جدول المتابعة الشاملة
+      await step('admin overview', () async {
+        await s.openSection('adminSectionCard_overview');
+        await s.snap('admin_10_overview');
+        await s.scrollBy(-320);
+        await s.snap('admin_10b_overview_scrolled');
+        await s.closeSection();
+      });
+
+      // 12. تصميم البطاقات
       await step('admin studio', () async {
-        await s.tapTab('مركز التصاميم والطباعة');
+        await s.openSection('adminSectionCard_designStudio');
         await s.snap('admin_12_studio_cards');
         await s.scrollBy(-420);
         await s.snap('admin_12b_studio_cards_scrolled');
         await s.scrollToTop();
-        await s.tapText('استوديو لوحات الشرف وبوسترات التكريم');
+        await s.tapText('لوحات الشرف');
         await s.snap('admin_12c_studio_honor');
         await s.scrollBy(-420);
         await s.snap('admin_12d_studio_honor_scrolled');
+        await s.closeSection();
       });
-      lockAll();
+
+      await lockAll();
     }
 
     // ═════════ القسم النسائي ═════════
@@ -310,19 +393,22 @@ void main() {
       await step('women provision', () async {
         data.setRoleSession(adminSession());
         await go('mosque_admin');
-        await s.tapTooltip('إنشاء إدارة القسم النسائي');
+        await s.tapKey('adminWomenBranchButton');
         await s.snap('women_01_provision_dialog');
         await s.tapText('إصدار رمز إنشاء القسم النسائي');
         await s.snap('women_02_provision_qr');
         await closeAll();
-        lockAll();
+        await lockAll();
       });
       await step('women scan', () async {
         data.setRoleSession(studentSession(story.omar, story.mosque));
         await go('portal');
         await s.scrollBy(-700);
         await s.snap('women_03_portal_card');
-        await tapBelow('القسم النسائي (إدارة النساء)', 'مسح رمز QR أو إدخال الكود');
+        await tapBelow(
+          'القسم النسائي (إدارة النساء)',
+          'مسح رمز QR أو إدخال الكود',
+        );
         final token = data.issueWomenProvisionToken(story.mosque.id) ?? '';
         await s.typeInto('أدخلي رمز القسم النسائي', token);
         await s.snap('women_04_scan_wmv');
@@ -339,32 +425,46 @@ void main() {
         await closeAll();
         await go('mosque_admin');
         await s.snap('women_06_dashboard');
-        await s.tapText('إضافة معلمة حلقة');
+        await s.openSection('adminSectionCard_sheikhs');
+        await s.tapKey('adminAddSheikhButton');
         await s.snap('women_07_add_teacher');
         await closeAll();
       });
       await closeAll();
-      lockAll();
+      await lockAll();
+      // التأكد من استعادة لوحة الألوان الأصلية بعد الخروج من القسم النسائي
+      await go('events');
+      await s.settle(6);
     }
 
-    // ═════════ الشيخ ═════════
+    // ═════════ الشيخ المحفظ ومعلمة الحلقة (الترويسة + 9 بطاقات) ═════════
     if (_want('sheikh')) {
       data.setRoleSession(sheikhSession());
       await go('sheikh');
-      await step('sheikh_00_header', () => s.snap('sheikh_00_header'));
+      await step('sheikh_00_header', () async {
+        await s.snap('sheikh_00_header');
+        await s.scrollBy(-420);
+        await s.snap('sheikh_00b_hub_scrolled');
+        await s.scrollToTop();
+      });
+
+      // 1. رصد الحضور
       await step('sheikh attendance', () async {
-        await s.tapTab('رصد الحضور اليومي');
+        await s.openSection('sheikhSectionCard_attendance');
         await s.snap('sheikh_01_attendance');
-        await s.tapText('نقاط الحضور');
+        await s.tapKey('sheikhAttendancePointsButton');
         await s.snap('sheikh_01a_attendance_points');
-        await closeAll();
+        await s.closeTop();
         await s.tapText('حاضر', index: 0);
         await s.snap('sheikh_01b_attendance_marked');
         await s.scrollBy(-300);
         await s.snap('sheikh_01c_attendance_list');
+        await s.closeSection();
       });
+
+      // 2. التسميع
       await step('sheikh recitation', () async {
-        await s.tapTab('رصد التسميع والقرآن');
+        await s.openSection('sheikhSectionCard_memorization');
         await s.snap('sheikh_02_recitation');
         await s.scrollBy(-420);
         await s.snap('sheikh_02b_recitation_form');
@@ -375,64 +475,99 @@ void main() {
         await s.snap('sheikh_02d_recitation_surahs');
         await s.tapText('أجزاء كاملة');
         await s.snap('sheikh_02e_recitation_juz');
+        await s.closeSection();
       });
+
+      // 3. المبادرات (الجديدة!)
+      await step('sheikh initiatives', () async {
+        await s.openSection('sheikhSectionCard_initiatives');
+        await s.snap('sheikh_09_initiatives');
+        await s.closeSection();
+      });
+
+      // 4. المناهج الخاصة بالحلقة
       await step('sheikh tracks', () async {
-        await s.tapTab('المناهج والمتون');
+        await s.openSection('sheikhSectionCard_tracks');
         await s.snap('sheikh_03_tracks');
+        await s.closeSection();
       });
+
+      // 5. رحلات وأنشطة الحلقة
       await step('sheikh trips', () async {
-        await s.tapTab('رحلات وأنشطة الحلقة');
+        await s.openSection('sheikhSectionCard_trips');
         await s.snap('sheikh_04_trips');
+        await s.closeSection();
       });
+
+      // 6. جدول المتابعة الشاملة
       await step('sheikh overview', () async {
-        await s.tapTab('لوحة المتابعة الشاملة');
+        await s.openSection('sheikhSectionCard_overview');
         await s.snap('sheikh_05_overview');
+        await s.closeSection();
       });
+
+      // 7. إدارة مجالسي العامة + نافذة بدء الدرس / رفع ملف صوتي + استوديو البث
       await step('sheikh events', () async {
-        await s.tapTab('إدارة دروسي العامة');
+        await s.openSection('sheikhSectionCard_events');
         await s.snap('sheikh_06_events');
         await s.tapText('إعلان درس جديد');
         await s.snap('sheikh_06a_announce');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
+      });
+      await step('sheikh lesson split button', () async {
+        await go('events');
+        await s.tapText('درس في تفسير جزء عمّ');
+        await s.snap('sheikh_06d_lesson_split_btn');
+        await s.closeTop();
       });
       await step('sheikh live studio', () async {
-        final lesson = data.getCommunityEvents(mosqueId: story.mosque.id).first;
-        appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => SheikhLiveLessonScreen(event: lesson)));
+        final lesson =
+            data.getCommunityEvents(mosqueId: story.mosque.id).first;
+        appNavigatorKey.currentState!.push(
+          MaterialPageRoute(builder: (_) => SheikhLiveLessonScreen(event: lesson)),
+        );
         await s.settle(10);
         await s.snap('sheikh_06b_live_studio');
         await s.scrollBy(-300);
         await s.snap('sheikh_06c_live_studio_2');
         await closeAll();
       });
+
+      // 8. طلاب الحلقة
       await step('sheikh students', () async {
-        await s.tapTab('طلاب الحلقة والـ QR');
+        await go('sheikh');
+        await s.openSection('sheikhSectionCard_students');
         await s.snap('sheikh_07_students');
-        await s.tapText('تسجيل طالب جديد');
+        await s.tapKey('sheikhAddStudentButton');
         await s.snap('sheikh_07a_add_student');
-        await closeAll();
+        await s.closeTop();
         await s.tapTooltip('بطاقة الطالب الرقمية / QR');
         await s.snap('sheikh_07b_student_card');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
+
+      // 9. التواصل
       await step('sheikh messages', () async {
-        await s.tapTab('رسائل وتواصل الأهل');
+        await s.openSection('sheikhSectionCard_messages');
         await s.snap('sheikh_08_messages');
         await s.tapText('عمر خالد');
         await s.snap('sheikh_08a_thread');
+        await s.closeSection();
       });
-      lockAll();
+
+      await lockAll();
     }
 
-    // ═════════ الطالب وولي الأمر ═════════
+    // ═════════ الطالب وولي الأمر (الترويسة + 6 بطاقات + الأبطال) ═════════
     if (_want('student')) {
       data.setRoleSession(studentSession(story.omar, story.mosque));
       await go('student');
       await step('student_00_header', () => s.snap('student_00_header'));
       await step('student add child flow', () async {
-        final row = find.byWidgetPredicate((w) => w is ListView && w.scrollDirection == Axis.horizontal).first;
-        await s.revealInRow(s.textFinder('إضافة ابن'), row);
         await s.snap('student_00a_add_child_button');
-        await s.tapText('إضافة ابن');
+        await s.tapKey('studentAddChildButton');
         await s.typeInto('أدخل كود الاعتماد الممنوح لك', story.saeed.code);
         await s.snap('student_00b_add_child_scan');
         await s.tapText('تأكيد الدخول المعتمد');
@@ -444,42 +579,48 @@ void main() {
         data.setActiveStudent(story.omar.id);
         await s.settle(6);
       });
+
+      // 1. الحفظ والمناهج
       await step('student progress', () async {
-        await s.tapTab('تقدم حفظ القرآن والمناهج');
+        await s.openSection('studentSectionCard_progress');
         await s.snap('student_01_progress');
         await s.scrollBy(-380);
         await s.snap('student_01b_juz_map');
-        await s.scrollBy(-1700);
-        await s.snap('student_01c_juz_map_end');
-        await s.scrollBy(-1500);
+        await s.scrollBy(-900);
         await s.snap('student_01d_tracks_and_log');
         await s.scrollToTop();
-        await s.tapText('الجزء الأول');
+        await s.tapKey('studentJuzTile_30');
         await s.snap('student_01e_juz_modal');
-        await closeAll();
+        await s.closeTop();
+        await s.closeSection();
       });
-      const tabs = [
-        ('سجل الحضور والالتزام', 'student_02_attendance'),
-        ('رحلاتي وأنشطتي', 'student_03_trips'),
-        ('متجر الجوائز', 'student_04_rewards'),
-        ('سجل النقاط', 'student_05_points'),
-        ('تواصل مع الشيخ', 'student_06_contact'),
-        ('ترتيب الطالب', 'student_07_rank'),
+
+      // 2..6 بقية بطاقات الطالب
+      const sections = [
+        ('studentSectionCard_attendance', 'student_02_attendance'),
+        ('studentSectionCard_trips', 'student_03_trips'),
+        ('studentSectionCard_rewards', 'student_04_rewards'),
+        ('studentSectionCard_points', 'student_05_points'),
+        ('studentSectionCard_contact', 'student_06_contact'),
       ];
-      for (final (label, name) in tabs) {
+      for (final (cardKey, name) in sections) {
         await step(name, () async {
-          await s.tapTab(label);
+          await s.openSection(cardKey);
           await s.snap(name);
+          await s.closeSection();
         });
       }
+
+      // تبويب الأبطال المستقل
       await step('rankings tab', () async {
         await go('rankings');
         await s.snap('rank_01_board');
       });
-      lockAll();
+
+      await lockAll();
     }
 
-    // ═════════ أمين الصندوق ═════════
+    // ═════════ أمين الصندوق وصراف الجوائز ═════════
     if (_want('cashier')) {
       data.setRoleSession(cashierSession());
       await go('cashier');
@@ -491,8 +632,11 @@ void main() {
       });
       await step('cashier second mosque', () async {
         data.setRoleSession(ActiveSession(
-          role: 'cashier', name: 'أبو أحمد', code: story.otherMosque.effectiveCashierCode,
-          mosqueId: story.otherMosque.id, mosqueName: story.otherMosque.name,
+          role: 'cashier',
+          name: 'أبو أحمد',
+          code: story.otherMosque.effectiveCashierCode,
+          mosqueId: story.otherMosque.id,
+          mosqueName: story.otherMosque.name,
         ));
         await go('cashier');
         await s.snap('cashier_02_two_mosques');
@@ -517,8 +661,12 @@ void main() {
         await s.snap('cashier_07_records');
         await s.scrollBy(-400);
         await s.snap('cashier_07b_records_scrolled');
+        await s.scrollToTop();
+        await s.tapText('السجل الكامل للإدارة');
+        await s.snap('cashier_08_full_ledger');
+        await closeAll();
       });
-      lockAll();
+      await lockAll();
     }
   });
 }

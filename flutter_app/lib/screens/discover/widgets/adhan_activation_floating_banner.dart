@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/adhan_service.dart';
 
-/// Floating bottom card designed specifically for elderly worshippers to effortlessly
-/// activate Adhan prayer notifications with clear, step-by-step guidance.
+/// بطاقة تفعيل تنبيهات الأذان بأسلوب هادئ ومتناسق مع ثيم التطبيق (بلا ألوان صارخة).
 class AdhanActivationFloatingBanner extends StatefulWidget {
   final bool isDark;
 
@@ -58,7 +60,6 @@ class _AdhanActivationFloatingBannerState
         setState(() {
           _permissionStatus = status;
           _isLoading = false;
-          // If already fully guaranteed and enabled, don't show
           if (isEnabled && status.isFullyGuaranteed) {
             _isDismissed = true;
           }
@@ -75,7 +76,6 @@ class _AdhanActivationFloatingBannerState
 
     setState(() => _permissionStatus = status);
 
-    // If all granted, complete & destroy
     if (status.isFullyGuaranteed) {
       await _onAllPermissionsGranted();
     }
@@ -105,8 +105,6 @@ class _AdhanActivationFloatingBannerState
   @override
   Widget build(BuildContext context) {
     if (_isDismissed || _isLoading) return const SizedBox.shrink();
-
-    // On web, alarms don't apply
     if (kIsWeb) return const SizedBox.shrink();
 
     return ValueListenableBuilder<bool>(
@@ -116,49 +114,26 @@ class _AdhanActivationFloatingBannerState
           return const SizedBox.shrink();
         }
 
-        final isDark = widget.isDark;
+        final theme = Theme.of(context);
+        final isDark = widget.isDark || theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 350),
-          margin: const EdgeInsets.only(top: 14, bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: isDark
-                  ? [
-                      const Color(0xFF064E3B),
-                      const Color(0xFF047857),
-                    ]
-                  : [
-                      const Color(0xFFECFDF5),
-                      const Color(0xFFD1FAE5),
-                    ],
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: const Color(0xFF059669),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.1),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
+        return MihrabGlassCard(
+          key: const ValueKey('adhanPermissionsBanner'),
+          margin: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
+          borderRadius: 18,
           child: _isCompleted
-              ? _buildCompletedView(isDark)
-              : (_isStepMode ? _buildStepView(isDark) : _buildInitialQuestionView(isDark)),
+              ? _buildCompletedView(isDark, primary)
+              : (_isStepMode
+                  ? _buildStepView(isDark, primary)
+                  : _buildInitialQuestionView(isDark, primary)),
         );
       },
     );
   }
 
-  // --- Step 1: Initial Question View ---
-  Widget _buildInitialQuestionView(bool isDark) {
+  Widget _buildInitialQuestionView(bool isDark, Color primary) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -166,25 +141,30 @@ class _AdhanActivationFloatingBannerState
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFF059669).withValues(alpha: 0.2),
-                shape: BoxShape.circle,
+                color: primary.withValues(alpha: isDark ? 0.18 : 0.11),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: primary.withValues(alpha: isDark ? 0.42 : 0.26),
+                ),
               ),
-              child: const Icon(
-                Icons.notifications_active_rounded,
-                color: Color(0xFF059669),
-                size: 26,
+              child: Icon(
+                Icons.notifications_active_outlined,
+                color: primary,
+                size: 19,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 11),
             Expanded(
               child: Text(
-                'هل تريد تفعيل صوت الأذان؟ 🕌',
-                style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF064E3B),
+                'تفعيل تنبيهات الأذان',
+                style: AppTypography.font(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.lightTextPrimary,
                 ),
               ),
             ),
@@ -192,42 +172,40 @@ class _AdhanActivationFloatingBannerState
         ),
         const SizedBox(height: 8),
         Text(
-          'ليصدح الأذان في هاتفك عند دخول وقت كل صلاة، حتى لو كانت الشاشة مقفولة أو التطبيق مغلقاً.',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.4,
-            color: isDark ? Colors.white70 : const Color(0xFF065F46),
+          'ليعمل الأذان في وقت كل صلاة تلقائياً حتى عند قفل الشاشة.',
+          style: AppTypography.font(
+            fontSize: 12.5,
+            height: 1.45,
+            color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 13),
         Row(
           children: [
-            // "لا، ليس الآن" button
             Expanded(
               flex: 1,
               child: OutlinedButton(
                 onPressed: _dismissBanner,
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   side: BorderSide(
-                    color: isDark ? Colors.white30 : Colors.black26,
+                    color: primary.withValues(alpha: isDark ? 0.30 : 0.24),
                   ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
                 child: Text(
-                  'لا، ليس الآن',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white70 : Colors.black54,
+                  'لاحقاً',
+                  style: AppTypography.font(
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            // "نعم، تفعيل الأذان" button
+            const SizedBox(width: 10),
             Expanded(
               flex: 2,
               child: ElevatedButton.icon(
@@ -236,18 +214,22 @@ class _AdhanActivationFloatingBannerState
                   _checkPermissionsAndAdvance();
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF059669),
+                  backgroundColor: primary,
                   foregroundColor: Colors.white,
-                  elevation: 2,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 10.5),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                icon: const Icon(Icons.check_circle_rounded, size: 20),
-                label: const Text(
-                  'نعم، تفعيل الأذان 🔔',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
+                  'تفعيل الأذان',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -257,8 +239,7 @@ class _AdhanActivationFloatingBannerState
     );
   }
 
-  // --- Step 2: Step-by-Step Guidance View ---
-  Widget _buildStepView(bool isDark) {
+  Widget _buildStepView(bool isDark, Color primary) {
     final status = _permissionStatus;
     final needsNotification = !(status?.notificationsGranted ?? false);
     final needsExactAlarm = !(status?.exactAlarmsGranted ?? false);
@@ -271,35 +252,34 @@ class _AdhanActivationFloatingBannerState
     VoidCallback onBtnTap;
 
     if (needsNotification) {
-      stepTitle = 'الخطوة 1: السماح بإظهار تنبيهات الصلاة 🔔';
-      stepDesc = 'اضغط على الزر أدناه، ثم اختر (سماح) عند ظهور نافذة الهاتف ليتمكن من تنبيهك بالصلاة.';
-      btnLabel = 'السماح بإشعارات الأذان والصوت';
-      btnIcon = Icons.notification_add_rounded;
+      stepTitle = 'الخطوة 1 من 3: إذن الإشعارات';
+      stepDesc = 'اسمح بإشعارات التطبيق ليتمكن من تنبيهك بدخول وقت الصلاة.';
+      btnLabel = 'السماح بالإشعارات';
+      btnIcon = Icons.notifications_none_rounded;
       onBtnTap = () async {
         await AdhanService.instance.requestNotificationPermission();
         await _checkPermissionsAndAdvance();
       };
     } else if (needsExactAlarm) {
-      stepTitle = 'الخطوة 2: السماح بالتنبيه في الوقت الدقيق ⏰';
-      stepDesc = 'ليصدح الأذان في نفس دقيقة دخول الوقت دون أي تأخير من نظام الهاتف.';
-      btnLabel = 'تفعيل التنبيه في الموعد الدقيق';
-      btnIcon = Icons.alarm_on_rounded;
+      stepTitle = 'الخطوة 2 من 3: التوقيت الدقيق';
+      stepDesc = 'لضمان صدح الأذان في نفس دقيقة دخول الوقت دون تأخير.';
+      btnLabel = 'تفعيل الموعد الدقيق';
+      btnIcon = Icons.schedule_rounded;
       onBtnTap = () async {
         await AdhanService.instance.requestExactAlarmPermission();
         await _checkPermissionsAndAdvance();
       };
     } else if (needsBattery) {
-      stepTitle = 'الخطوة الأخيرة: السماح بالعمل أثناء قفل الشاشة 🔋';
-      stepDesc = 'لمنع نظام الهاتف من إيقاف أو تجميد صوت الأذان عندما يكون الجهاز في جيبك.';
-      btnLabel = 'منع إيقاف الأذان أثناء قفل الشاشة';
-      btnIcon = Icons.battery_charging_full_rounded;
+      stepTitle = 'الخطوة 3 من 3: العمل في الخلفية';
+      stepDesc = 'استثناء التطبيق من توفير البطارية ليعمل الأذان والشاشة مقفلة.';
+      btnLabel = 'السماح بالعمل في الخلفية';
+      btnIcon = Icons.battery_saver_rounded;
       onBtnTap = () async {
         await AdhanService.instance.requestIgnoreBatteryOptimizations();
         await _checkPermissionsAndAdvance();
       };
     } else {
-      // All done!
-      return _buildCompletedView(isDark);
+      return _buildCompletedView(isDark, primary);
     }
 
     return Column(
@@ -309,81 +289,112 @@ class _AdhanActivationFloatingBannerState
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFF059669).withValues(alpha: 0.2),
-                shape: BoxShape.circle,
+                color: primary.withValues(alpha: isDark ? 0.18 : 0.11),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
-                Icons.touch_app_rounded,
-                color: Color(0xFF059669),
-                size: 22,
-              ),
+              child: Icon(btnIcon, color: primary, size: 18),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 stepTitle,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF064E3B),
+                style: AppTypography.font(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.lightTextPrimary,
                 ),
               ),
             ),
+            IconButton(
+              onPressed: _dismissBanner,
+              icon: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: isDark ? Colors.white54 : Colors.black45,
+              ),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           stepDesc,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.4,
-            color: isDark ? Colors.white70 : const Color(0xFF065F46),
+          style: AppTypography.font(
+            fontSize: 12.2,
+            height: 1.45,
+            color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         ElevatedButton.icon(
           onPressed: onBtnTap,
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF059669),
+            backgroundColor: primary,
             foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: const EdgeInsets.symmetric(vertical: 11),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
-            elevation: 2,
+            elevation: 0,
           ),
-          icon: Icon(btnIcon, size: 20),
+          icon: Icon(btnIcon, size: 18),
           label: Text(
             btnLabel,
-            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
           ),
         ),
       ],
     );
   }
 
-  // --- Step 3: Success Completed View ---
-  Widget _buildCompletedView(bool isDark) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+  Widget _buildCompletedView(bool isDark, Color primary) {
+    final okColor = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    return Row(
       children: [
-        const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 36),
-        const SizedBox(height: 8),
-        const Text(
-          'تم تفعيل الأذان بنجاح! 🕌',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
+        Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: okColor.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(11),
           ),
+          child: Icon(Icons.check_rounded, color: okColor, size: 20),
         ),
-        const SizedBox(height: 4),
-        const Text(
-          'سيصدح الأذان في هاتفك عند دخول وقت كل صلاة بإذن الله. تقبل الله طاعاتكم 🤲',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12.5, color: Colors.white70),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'تم تفعيل تنبيهات الأذان بنجاح',
+                style: AppTypography.font(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.lightTextPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'سيعمل الأذان في وقت كل صلاة تلقائياً بإذن الله.',
+                style: AppTypography.font(
+                  fontSize: 12,
+                  color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -9,8 +9,8 @@ import '../../services/points_ledger.dart';
 /// synchronous SharedPreferences serialization across all 17 entity lists,
 /// sessions, and theme preferences.
 class LocalStorageDataSource {
-  // Theme state
-  bool isDarkMode = false;
+  // Theme state (الافتراضي للإصدار الجديد: الوضع الداكن مع التيراكوتا الشامي)
+  bool isDarkMode = true;
 
   // Super Admin persistent auth flag
   bool isSuperAdminAuthenticated = false;
@@ -162,7 +162,7 @@ class LocalStorageDataSource {
     }
 
     guarded('الإعدادات', () {
-      isDarkMode = prefs.getBool('is_dark_mode') ?? false;
+      isDarkMode = prefs.getBool('is_dark_mode') ?? true;
       appMode = prefs.getString('app_mode') ?? 'personal';
       hasCompletedOnboarding = prefs.getBool('has_completed_onboarding') ?? false;
       isSuperAdminAuthenticated = prefs.getBool('super_admin_authenticated') ?? false;

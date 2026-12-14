@@ -1,18 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// سجل صرف الجوائز والمستحقات.
-///
-/// يعرض لكل عملية: الجامع الذي صُرف له، الطالب وحلقته، الجائزة، قيمتها بالنقاط،
-/// تاريخ الصرف والصراف المنفّذ؛ مع فلاتر حسب الجامع أو الحلقة أو الحالة أو الفترة،
-/// وفرز مرن، وملخص للمستحقات يسهّل التنسيق بين الصراف وإدارة المسجد.
-///
-/// الظاهر دائماً: البحث والفترة (اليوم، الأسبوع، الشهر). الباقي خلف زر «تصفية» واحد
-/// يحمل عدد ما هو مفعّل، مع «إعادة الضبط» بضغطة.
+/// سجل صرف الجوائز والمستحقات بالستايل الزجاجي الجديد.
 class CashierHistorySection extends StatefulWidget {
   final List<RewardRedemption> allRedemptions;
   final List<Reward> allRewards;
@@ -50,9 +45,7 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
   String _sortMode = 'newest';
   String _search = '';
 
-  /// لوحة «تصفية» مطوية حتى تُطلب
   bool _filtersOpen = false;
-
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
@@ -64,7 +57,6 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
   @override
   void didUpdateWidget(covariant CashierHistorySection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // عند تبديل الجامع من الشريط العلوي نتابع الاختيار الجديد تلقائياً
     if (oldWidget.activeMosqueId != widget.activeMosqueId &&
         _mosqueFilter == oldWidget.activeMosqueId) {
       _mosqueFilter = widget.activeMosqueId;
@@ -78,9 +70,6 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     super.dispose();
   }
 
-  // ===========================================================
-  // Helpers
-  // ===========================================================
   Map<String, Student> get _studentById =>
       {for (final s in widget.students) s.id: s};
 
@@ -90,8 +79,11 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
   String? _halaqaIdOf(RewardRedemption r, Map<String, Student> students) =>
       students[r.studentId]?.halaqaId;
 
-  String _halaqaNameOf(RewardRedemption r, Map<String, Student> students,
-      Map<String, Halaqa> halaqat) {
+  String _halaqaNameOf(
+    RewardRedemption r,
+    Map<String, Student> students,
+    Map<String, Halaqa> halaqat,
+  ) {
     final hId = _halaqaIdOf(r, students);
     if (hId == null || hId.isEmpty) return 'حلقة غير محددة';
     return halaqat[hId]?.name ?? 'حلقة غير محددة';
@@ -100,17 +92,14 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
   String _studentCodeOf(RewardRedemption r, Map<String, Student> students) =>
       students[r.studentId]?.code ?? '—';
 
-  /// الحلقات ضمن نطاق الجامع المختار حالياً.
   List<Halaqa> get _halaqaScope => widget.halaqat
       .where((h) => _mosqueFilter == 'all' || h.mosqueId == _mosqueFilter)
       .toList()
     ..sort((a, b) => a.name.compareTo(b.name));
 
-  /// فلتر الحلقة المعتمد فعلياً (يسقط تلقائياً إن خرجت الحلقة عن نطاق الجامع).
   String get _effectiveHalaqaFilter =>
       _halaqaScope.any((h) => h.id == _halaqaFilter) ? _halaqaFilter : 'all';
 
-  /// التاريخ المعتمد للعملية: تاريخ التسليم إن تم، وإلا تاريخ الطلب.
   DateTime _effectiveDate(RewardRedemption r) => r.dispensedAt ?? r.redeemedAt;
 
   bool _matchesPeriod(RewardRedemption r) {
@@ -131,7 +120,6 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     }
   }
 
-  /// عدد الفلاتر المفعّلة داخل لوحة «تصفية» (يظهر على زرها).
   int get _advancedFilterCount => [
         _statusFilter != 'all',
         _effectiveHalaqaFilter != 'all',
@@ -140,7 +128,9 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
       ].where((on) => on).length;
 
   bool get _anyFilterActive =>
-      _advancedFilterCount > 0 || _periodFilter != 'all' || _search.trim().isNotEmpty;
+      _advancedFilterCount > 0 ||
+      _periodFilter != 'all' ||
+      _search.trim().isNotEmpty;
 
   void _resetFilters() {
     _searchCtrl.clear();
@@ -167,13 +157,16 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     }
   }
 
-  // ===========================================================
-  // Build
-  // ===========================================================
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final dividerColor = primary.withValues(alpha: isDark ? 0.16 : 0.10);
+
     final students = _studentById;
     final halaqat = _halaqaById;
 
@@ -223,7 +216,7 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
         case 'halaqa':
           return _halaqaNameOf(a, students, halaqat)
               .compareTo(_halaqaNameOf(b, students, halaqat));
-        default: // newest
+        default:
           return _effectiveDate(b).compareTo(_effectiveDate(a));
       }
     });
@@ -235,11 +228,26 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     final pendingPoints = pending.fold<int>(0, (sum, r) => sum + r.pointsSpent);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(context, filtered, students, halaqat),
-        const SizedBox(height: 14),
-        _buildFilters(context, isDark, dividerColor),
+        _buildHeader(
+          context,
+          filtered,
+          students,
+          halaqat,
+          primary,
+          textPrimary,
+          textSecondary,
+        ),
+        const SizedBox(height: 12),
+        _buildFilters(
+          context,
+          isDark,
+          primary,
+          textPrimary,
+          textSecondary,
+          dividerColor,
+        ),
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 4),
@@ -247,13 +255,21 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
             _anyFilterActive
                 ? 'النتيجة: ${filtered.length} من ${base.length} عملية'
                 : 'كل العمليات: ${filtered.length}',
-            style: AppTypography.verveSubtitle(context).copyWith(fontSize: 12),
+            style: AppTypography.font(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w700,
+              color: textSecondary,
+            ),
           ),
         ),
         const SizedBox(height: 10),
         _buildSettlementSummary(
           context: context,
           isDark: isDark,
+          primary: primary,
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          dividerColor: dividerColor,
           dispensedCount: dispensed.length,
           dispensedPoints: dispensedPoints,
           pendingCount: pending.length,
@@ -262,28 +278,35 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
           students: students,
           halaqat: halaqat,
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         if (filtered.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(32),
-            alignment: Alignment.center,
+          AdminCalmCard(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
             child: Column(
               children: [
-                Icon(Icons.inbox_outlined, size: 48, color: Colors.grey.shade400),
+                Icon(
+                  Icons.inbox_outlined,
+                  size: 40,
+                  color: primary.withValues(alpha: 0.45),
+                ),
                 const SizedBox(height: 8),
                 Text(
                   _anyFilterActive
                       ? 'لا توجد عمليات مطابقة للفلاتر المختارة'
                       : 'لا توجد عمليات صرف بعد',
-                  style: AppTypography.bodyRegular(context, color: Colors.grey.shade600),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    color: textSecondary,
+                  ),
                 ),
                 if (_anyFilterActive) ...[
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: _resetFilters,
-                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                    label: const Text('عرض كل العمليات'),
+                  const SizedBox(height: 10),
+                  AdminHeaderActionPill(
+                    label: 'عرض كل العمليات',
+                    icon: Icons.restart_alt_rounded,
+                    filled: true,
+                    onTap: _resetFilters,
                   ),
                 ],
               ],
@@ -301,20 +324,24 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
               students,
               halaqat,
               isDark,
+              primary,
+              textPrimary,
+              textSecondary,
+              dividerColor,
             ),
           ),
       ],
     );
   }
 
-  // ===========================================================
-  // Header + export
-  // ===========================================================
   Widget _buildHeader(
     BuildContext context,
     List<RewardRedemption> filtered,
     Map<String, Student> students,
     Map<String, Halaqa> halaqat,
+    Color primary,
+    Color textPrimary,
+    Color textSecondary,
   ) {
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -325,37 +352,27 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.receipt_long_rounded, color: AppColors.emeraldPrimary),
+            Icon(Icons.receipt_long_rounded, size: 19, color: primary),
             const SizedBox(width: 8),
             Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('سجل الصرف والمستحقات',
-                      style: AppTypography.verveHeaderTitle(context)),
-                  Text(
-                    'كشف تفصيلي لمن صُرف له ومن أي جامع وبكم نقطة',
-                    style: AppTypography.verveSubtitle(context).copyWith(fontSize: 11.5),
-                  ),
-                ],
+              child: Text(
+                'سجل الصرف والمستحقات',
+                style: AppTypography.font(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
               ),
             ),
           ],
         ),
-        OutlinedButton.icon(
-          onPressed: filtered.isEmpty
-              ? null
-              : () => _shareStatement(filtered, students, halaqat),
-          icon: const Icon(Icons.ios_share_rounded, size: 16),
-          label: Text('مشاركة الكشف',
-              style: AppTypography.buttonText(color: AppColors.emeraldPrimary)),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.emeraldPrimary,
-            side: BorderSide(color: AppColors.emeraldPrimary.withValues(alpha: 0.4)),
-            shape: const StadiumBorder(),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        if (filtered.isNotEmpty)
+          AdminHeaderActionPill(
+            label: 'مشاركة الكشف',
+            icon: Icons.ios_share_rounded,
+            filled: true,
+            onTap: () => _shareStatement(filtered, students, halaqat),
           ),
-        ),
       ],
     );
   }
@@ -388,12 +405,18 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
       final halaqaName = _halaqaNameOf(r, students, halaqat);
       final statusLabel = r.status == 'dispensed' ? 'تم التسليم' : 'قيد الانتظار';
       buffer
-        ..writeln('• ${r.studentName} (${_studentCodeOf(r, students)}) - $halaqaName')
+        ..writeln(
+          '• ${r.studentName} (${_studentCodeOf(r, students)}) - $halaqaName',
+        )
         ..writeln('  الجامع: ${r.mosqueName}')
         ..writeln('  الجائزة: ${r.rewardTitle} - ${r.pointsSpent} نقطة')
-        ..writeln('  الحالة: $statusLabel - ${_dateTimeFmt.format(_effectiveDate(r))}')
-        ..writeln('  القسيمة: ${r.redemptionCode}'
-            '${r.cashierName != null ? ' - الصراف: ${r.cashierName}' : ''}');
+        ..writeln(
+          '  الحالة: $statusLabel - ${_dateTimeFmt.format(_effectiveDate(r))}',
+        )
+        ..writeln(
+          '  القسيمة: ${r.redemptionCode}'
+          '${r.cashierName != null ? ' - الصراف: ${r.cashierName}' : ''}',
+        );
     }
 
     buffer
@@ -404,21 +427,19 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     Share.share(buffer.toString());
   }
 
-  // ===========================================================
-  // Filters
-  // ===========================================================
-  Widget _buildFilters(BuildContext context, bool isDark, Color dividerColor) {
-    // الحلقات المعروضة تتبع الجامع المختار
+  Widget _buildFilters(
+    BuildContext context,
+    bool isDark,
+    Color primary,
+    Color textPrimary,
+    Color textSecondary,
+    Color dividerColor,
+  ) {
     final halaqaItems = _halaqaScope;
     final activeCount = _advancedFilterCount;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: dividerColor),
-      ),
+    return AdminCalmCard(
+      padding: const EdgeInsets.all(13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -427,43 +448,63 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
-                  style: AppTypography.bodyRegular(context, fontSize: 13.5),
-                  decoration: InputDecoration(
+                  style: AppTypography.font(fontSize: 13.4, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: 'بحث باسم الطالب أو الجائزة',
+                    prefixIcon: Icons.search_rounded,
+                  ).copyWith(
                     isDense: true,
-                    hintText: 'ابحث باسم الطالب أو كوده أو الجائزة',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: _search.isEmpty
                         ? null
                         : IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: primary,
+                            ),
                             onPressed: () {
                               _searchCtrl.clear();
                               setState(() => _search = '');
                             },
                           ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   ),
                   onChanged: (val) => setState(() => _search = val),
                 ),
               ),
               const SizedBox(width: 8),
-              _filtersToggleButton(isDark, activeCount),
+              _filtersToggleButton(context, isDark, primary, activeCount),
             ],
           ),
           const SizedBox(height: 10),
-          // الفترة: أكثر ما يُسأل عنه، فتبقى ظاهرة بضغطة واحدة
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              _filterChip('كل الفترات', _periodFilter == 'all',
-                  () => setState(() => _periodFilter = 'all')),
-              _filterChip('اليوم', _periodFilter == 'today',
-                  () => setState(() => _periodFilter = 'today')),
-              _filterChip('هذا الأسبوع', _periodFilter == 'week',
-                  () => setState(() => _periodFilter = 'week')),
-              _filterChip('هذا الشهر', _periodFilter == 'month',
-                  () => setState(() => _periodFilter = 'month')),
+              _filterChip(
+                context,
+                'كل الفترات',
+                _periodFilter == 'all',
+                () => setState(() => _periodFilter = 'all'),
+              ),
+              _filterChip(
+                context,
+                'اليوم',
+                _periodFilter == 'today',
+                () => setState(() => _periodFilter = 'today'),
+              ),
+              _filterChip(
+                context,
+                'هذا الأسبوع',
+                _periodFilter == 'week',
+                () => setState(() => _periodFilter = 'week'),
+              ),
+              _filterChip(
+                context,
+                'هذا الشهر',
+                _periodFilter == 'month',
+                () => setState(() => _periodFilter = 'month'),
+              ),
             ],
           ),
           AnimatedSize(
@@ -479,18 +520,37 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
                       children: [
                         Divider(height: 1, thickness: 0.8, color: dividerColor),
                         const SizedBox(height: 12),
-                        Text('حالة الجائزة', style: AppTypography.titleBold(context, fontSize: 12.5)),
+                        Text(
+                          'حالة الجائزة',
+                          style: AppTypography.font(
+                            fontSize: 12.6,
+                            fontWeight: FontWeight.w800,
+                            color: textPrimary,
+                          ),
+                        ),
                         const SizedBox(height: 6),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            _filterChip('الكل', _statusFilter == 'all',
-                                () => setState(() => _statusFilter = 'all')),
-                            _filterChip('تم التسليم', _statusFilter == 'dispensed',
-                                () => setState(() => _statusFilter = 'dispensed')),
-                            _filterChip('قيد الانتظار', _statusFilter == 'pending',
-                                () => setState(() => _statusFilter = 'pending')),
+                            _filterChip(
+                              context,
+                              'الكل',
+                              _statusFilter == 'all',
+                              () => setState(() => _statusFilter = 'all'),
+                            ),
+                            _filterChip(
+                              context,
+                              'تم التسليم',
+                              _statusFilter == 'dispensed',
+                              () => setState(() => _statusFilter = 'dispensed'),
+                            ),
+                            _filterChip(
+                              context,
+                              'قيد الانتظار',
+                              _statusFilter == 'pending',
+                              () => setState(() => _statusFilter = 'pending'),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -498,16 +558,42 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
                           builder: (context, constraints) {
                             final isNarrow = constraints.maxWidth < 520;
                             final fields = <Widget>[
-                              // صراف جامع واحد لا يحتاج هذا الاختيار
                               if (widget.mosqueOptions.length > 1)
-                                MinisterialDropdownField<String>(
-                                  label: 'الجامع',
-                                  value: _mosqueFilter,
-                                  prefixIcon: const Icon(Icons.mosque_outlined, size: 18),
+                                DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: _mosqueFilter,
+                                  style: AppTypography.font(
+                                    fontSize: 13.2,
+                                    color: textPrimary,
+                                  ),
+                                  decoration: adminInputDecoration(
+                                    context,
+                                    label: 'الجامع',
+                                    prefixIcon: Icons.mosque_outlined,
+                                  ),
                                   items: [
-                                    const DropdownMenuItem(value: 'all', child: Text('كل الجوامع المعتمدة')),
+                                    DropdownMenuItem(
+                                      value: 'all',
+                                      child: Text(
+                                        'كل الجوامع المعتمدة',
+                                        style: AppTypography.font(
+                                          fontSize: 13,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                    ),
                                     ...widget.mosqueOptions.entries.map(
-                                      (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
+                                      (e) => DropdownMenuItem(
+                                        value: e.key,
+                                        child: Text(
+                                          e.value,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.font(
+                                            fontSize: 13,
+                                            color: textPrimary,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ],
                                   onChanged: (val) => setState(() {
@@ -515,31 +601,124 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
                                     _halaqaFilter = 'all';
                                   }),
                                 ),
-                              MinisterialDropdownField<String>(
-                                label: 'الحلقة',
-                                value: _effectiveHalaqaFilter,
-                                prefixIcon: const Icon(Icons.groups_2_outlined, size: 18),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                initialValue: _effectiveHalaqaFilter,
+                                style: AppTypography.font(
+                                  fontSize: 13.2,
+                                  color: textPrimary,
+                                ),
+                                decoration: adminInputDecoration(
+                                  context,
+                                  label: 'الحلقة',
+                                  prefixIcon: Icons.groups_2_outlined,
+                                ),
                                 items: [
-                                  const DropdownMenuItem(value: 'all', child: Text('كل الحلقات')),
+                                  DropdownMenuItem(
+                                    value: 'all',
+                                    child: Text(
+                                      'كل الحلقات',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
                                   ...halaqaItems.map(
-                                    (h) => DropdownMenuItem(value: h.id, child: Text(h.name)),
+                                    (h) => DropdownMenuItem(
+                                      value: h.id,
+                                      child: Text(
+                                        h.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.font(
+                                          fontSize: 13,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ],
-                                onChanged: (val) => setState(() => _halaqaFilter = val ?? 'all'),
+                                onChanged: (val) => setState(
+                                  () => _halaqaFilter = val ?? 'all',
+                                ),
                               ),
-                              MinisterialDropdownField<String>(
-                                label: 'الترتيب',
-                                value: _sortMode,
-                                prefixIcon: const Icon(Icons.sort_rounded, size: 18),
-                                items: const [
-                                  DropdownMenuItem(value: 'newest', child: Text('الأحدث أولاً')),
-                                  DropdownMenuItem(value: 'oldest', child: Text('الأقدم أولاً')),
-                                  DropdownMenuItem(value: 'points_desc', child: Text('الأعلى نقاطاً')),
-                                  DropdownMenuItem(value: 'points_asc', child: Text('الأقل نقاطاً')),
-                                  DropdownMenuItem(value: 'student', child: Text('حسب اسم الطالب')),
-                                  DropdownMenuItem(value: 'halaqa', child: Text('حسب الحلقة')),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                initialValue: _sortMode,
+                                style: AppTypography.font(
+                                  fontSize: 13.2,
+                                  color: textPrimary,
+                                ),
+                                decoration: adminInputDecoration(
+                                  context,
+                                  label: 'الترتيب',
+                                  prefixIcon: Icons.sort_rounded,
+                                ),
+                                items: [
+                                  DropdownMenuItem(
+                                    value: 'newest',
+                                    child: Text(
+                                      'الأحدث أولاً',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'oldest',
+                                    child: Text(
+                                      'الأقدم أولاً',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'points_desc',
+                                    child: Text(
+                                      'الأعلى نقاطاً',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'points_asc',
+                                    child: Text(
+                                      'الأقل نقاطاً',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'student',
+                                    child: Text(
+                                      'حسب اسم الطالب',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'halaqa',
+                                    child: Text(
+                                      'حسب الحلقة',
+                                      style: AppTypography.font(
+                                        fontSize: 13,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
                                 ],
-                                onChanged: (val) => setState(() => _sortMode = val ?? 'newest'),
+                                onChanged: (val) => setState(
+                                  () => _sortMode = val ?? 'newest',
+                                ),
                               ),
                             ];
 
@@ -565,15 +744,28 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
                             );
                           },
                         ),
-                        if (_anyFilterActive)
+                        if (_anyFilterActive) ...[
+                          const SizedBox(height: 8),
                           Align(
                             alignment: AlignmentDirectional.centerEnd,
                             child: TextButton.icon(
                               onPressed: _resetFilters,
-                              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                              label: const Text('إعادة الضبط'),
+                              icon: Icon(
+                                Icons.restart_alt_rounded,
+                                size: 17,
+                                color: primary,
+                              ),
+                              label: Text(
+                                'إعادة الضبط',
+                                style: AppTypography.font(
+                                  fontSize: 12.6,
+                                  fontWeight: FontWeight.w800,
+                                  color: primary,
+                                ),
+                              ),
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -583,70 +775,118 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     );
   }
 
-  /// زر «تصفية»: يفتح بقية الفلاتر ويطويها، وعليه عدد المفعّل منها.
-  Widget _filtersToggleButton(bool isDark, int activeCount) {
+  Widget _filtersToggleButton(
+    BuildContext context,
+    bool isDark,
+    Color primary,
+    int activeCount,
+  ) {
     final highlighted = _filtersOpen || activeCount > 0;
-    final color = highlighted
-        ? AppColors.terracottaPrimary
-        : (isDark ? Colors.white70 : Colors.grey.shade800);
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     return Tooltip(
-      message: _filtersOpen ? 'إخفاء التصفية' : 'تصفية حسب الحالة والحلقة والترتيب',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => _filtersOpen = !_filtersOpen),
-        child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: highlighted ? AppColors.terracottaPrimary.withValues(alpha: 0.10) : null,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: highlighted
-                  ? AppColors.terracottaPrimary.withValues(alpha: 0.6)
-                  : (isDark ? Colors.white24 : Colors.black26),
+      message: _filtersOpen
+          ? 'إخفاء التصفية'
+          : 'تصفية حسب الحالة والحلقة والترتيب',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: () => setState(() => _filtersOpen = !_filtersOpen),
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            decoration: BoxDecoration(
+              color: MihrabGlass.cardFill(context, highlighted: highlighted),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: MihrabGlass.glowingBorder(
+                  context,
+                  highlighted: highlighted,
+                ),
+                width: highlighted ? 1.4 : 1.1,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.tune_rounded, size: 18, color: color),
-              const SizedBox(width: 6),
-              Text(
-                activeCount > 0 ? 'تصفية ($activeCount)' : 'تصفية',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
-              ),
-              Icon(
-                _filtersOpen ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: color,
-              ),
-            ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 17,
+                  color: highlighted ? primary : textSecondary,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  activeCount > 0 ? 'تصفية ($activeCount)' : 'تصفية',
+                  style: AppTypography.font(
+                    fontSize: 12.6,
+                    fontWeight: FontWeight.w800,
+                    color: highlighted
+                        ? (isDark ? Colors.white : primary)
+                        : textSecondary,
+                  ),
+                ),
+                Icon(
+                  _filtersOpen
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 17,
+                  color: highlighted ? primary : textSecondary,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+  Widget _filterChip(
+    BuildContext context,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      label: Text(
+        label,
+        style: AppTypography.font(
+          fontSize: 11.8,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+          color: selected ? (isDark ? Colors.white : primary) : textSecondary,
+        ),
+      ),
       selected: selected,
-      selectedColor: AppColors.terracottaPrimary,
-      labelStyle: TextStyle(
-        fontSize: 11.5,
-        color: selected ? Colors.white : null,
-        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+      selectedColor: MihrabGlass.cardFill(context, highlighted: true),
+      backgroundColor: MihrabGlass.cardFill(context),
+      side: BorderSide(
+        color: selected
+            ? MihrabGlass.glowingBorder(context, highlighted: true)
+            : primary.withValues(alpha: isDark ? 0.24 : 0.16),
+        width: selected ? 1.3 : 0.9,
       ),
       onSelected: (_) => onTap(),
     );
   }
 
-  // ===========================================================
-  // Settlement summary (ما يستحق على الجامع للصراف)
-  // ===========================================================
   Widget _buildSettlementSummary({
     required BuildContext context,
     required bool isDark,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
+    required Color dividerColor,
     required int dispensedCount,
     required int dispensedPoints,
     required int pendingCount,
@@ -655,7 +895,13 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     required Map<String, Student> students,
     required Map<String, Halaqa> halaqat,
   }) {
-    // التجميع: حسب الجامع عند عرض كل الجوامع، وحسب الحلقة عند اختيار جامع واحد
+    final okAccent =
+        isDark ? const Color(0xFF5EB892) : const Color(0xFF2D8561);
+    final goldAccent =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
+    final warnAccent =
+        isDark ? const Color(0xFFD9985A) : const Color(0xFFB46924);
+
     final groupByMosque = _mosqueFilter == 'all';
     final Map<String, _GroupTotals> groups = {};
     for (final r in dispensedList) {
@@ -669,99 +915,110 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     final sortedGroups = groups.entries.toList()
       ..sort((a, b) => b.value.points.compareTo(a.value.points));
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : AppColors.goldSoftBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.goldSoftBorder),
-      ),
+    return AdminCalmCard(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.account_balance_wallet_rounded,
-                  color: AppColors.goldDark, size: 20),
-              const SizedBox(width: 8),
+              Icon(
+                Icons.account_balance_wallet_outlined,
+                color: goldAccent,
+                size: 18,
+              ),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   'ملخص المستحقات ($_periodLabel)',
-                  style: AppTypography.titleBold(context, fontSize: 14),
+                  style: AppTypography.font(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'هذه القيم هي ما صرفه الصراف فعلياً للطلاب ويستحقه على الجامع.',
-            style: AppTypography.verveSubtitle(context).copyWith(fontSize: 11),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: _summaryTile(
-                  context,
                   value: '$dispensedCount',
                   label: 'جائزة مسلّمة',
-                  color: AppColors.emeraldSuccess,
+                  color: okAccent,
+                  textSecondary: textSecondary,
                 ),
               ),
               Expanded(
                 child: _summaryTile(
-                  context,
                   value: '$dispensedPoints',
-                  label: 'نقطة مستحقة على الجامع',
-                  color: AppColors.goldDark,
+                  label: 'نقطة مستحقة',
+                  color: goldAccent,
+                  textSecondary: textSecondary,
                 ),
               ),
               Expanded(
                 child: _summaryTile(
-                  context,
                   value: '$pendingCount',
-                  label: 'قيد الانتظار ($pendingPoints نقطة)',
-                  color: Colors.orange.shade700,
+                  label: 'قيد الانتظار ($pendingPoints ن)',
+                  color: warnAccent,
+                  textSecondary: textSecondary,
                 ),
               ),
             ],
           ),
           if (sortedGroups.isNotEmpty) ...[
-            const Divider(height: 24),
+            const SizedBox(height: 12),
+            Divider(height: 1, thickness: 0.75, color: dividerColor),
+            const SizedBox(height: 10),
             Text(
               groupByMosque ? 'التفصيل حسب الجامع:' : 'التفصيل حسب الحلقة:',
-              style: AppTypography.titleBold(context, fontSize: 12.5),
+              style: AppTypography.font(
+                fontSize: 12.2,
+                fontWeight: FontWeight.w800,
+                color: textSecondary,
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             ...sortedGroups.map(
               (e) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(vertical: 3.5),
                 child: Row(
                   children: [
                     Icon(
-                      groupByMosque ? Icons.mosque_outlined : Icons.groups_2_outlined,
+                      groupByMosque
+                          ? Icons.mosque_outlined
+                          : Icons.groups_2_outlined,
                       size: 14,
-                      color: isDark ? Colors.white54 : Colors.grey.shade600,
+                      color: textSecondary,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         e.key,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodyRegular(context, fontSize: 12.5),
+                        style: AppTypography.font(
+                          fontSize: 12.4,
+                          color: textPrimary,
+                        ),
                       ),
                     ),
                     Text(
                       '${e.value.count} جائزة',
-                      style: AppTypography.bodyRegular(context, fontSize: 11.5),
+                      style: AppTypography.font(
+                        fontSize: 11.4,
+                        color: textSecondary,
+                      ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Text(
                       '${e.value.points} نقطة',
                       style: AppTypography.font(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                        color: AppColors.goldDark,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.2,
+                        color: goldAccent,
                       ),
                     ),
                   ],
@@ -774,168 +1031,240 @@ class _CashierHistorySectionState extends State<CashierHistorySection> {
     );
   }
 
-  Widget _summaryTile(BuildContext context,
-      {required String value, required String label, required Color color}) {
+  Widget _summaryTile({
+    required String value,
+    required String label,
+    required Color color,
+    required Color textSecondary,
+  }) {
     return Column(
       children: [
-        Text(value,
-            style: AppTypography.titleBold(context, fontSize: 22, color: color)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: AppTypography.font(
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+        ),
         const SizedBox(height: 2),
         Text(
           label,
           textAlign: TextAlign.center,
-          style: AppTypography.bodyRegular(context, fontSize: 10.5),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.font(
+            fontSize: 10.6,
+            color: textSecondary,
+          ),
         ),
       ],
     );
   }
 
-  // ===========================================================
-  // Record card
-  // ===========================================================
   Widget _buildRecordCard(
     BuildContext context,
     RewardRedemption item,
     Map<String, Student> students,
     Map<String, Halaqa> halaqat,
     bool isDark,
+    Color primary,
+    Color textPrimary,
+    Color textSecondary,
+    Color dividerColor,
   ) {
     final isDispensed = item.status == 'dispensed';
-    final statusColor =
-        isDispensed ? AppColors.emeraldSuccess : Colors.orange.shade700;
+    final statusColor = isDispensed
+        ? (isDark ? const Color(0xFF5EB892) : const Color(0xFF2D8561))
+        : (isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A));
+    final goldAccent =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
     final halaqaName = _halaqaNameOf(item, students, halaqat);
     final studentCode = _studentCodeOf(item, students);
 
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isDispensed ? Icons.check_rounded : Icons.hourglass_top_rounded,
-                    color: statusColor,
-                    size: 20,
+    return AdminCalmCard(
+      padding: const EdgeInsets.fromLTRB(13, 12, 13, 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: isDark ? 0.18 : 0.11),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: isDark ? 0.38 : 0.24),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.studentName,
-                        style: AppTypography.titleBold(context, fontSize: 15),
+                child: Icon(
+                  isDispensed
+                      ? Icons.check_rounded
+                      : Icons.hourglass_top_rounded,
+                  color: statusColor,
+                  size: 17,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.studentName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'كود الطالب: $studentCode',
-                        style: AppTypography.bodyRegular(context, fontSize: 11.5)
-                            .copyWith(
-                                color: isDark ? Colors.white60 : Colors.grey.shade600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'كود الطالب: $studentCode',
+                      style: AppTypography.font(
+                        fontSize: 11.4,
+                        color: textSecondary,
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: isDark ? 0.18 : 0.10),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: isDark ? 0.40 : 0.26),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    isDispensed ? 'تم التسليم' : 'قيد الانتظار',
-                    style: AppTypography.badgeText(color: statusColor, fontSize: 11),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _infoTag(
-                  context,
-                  Icons.mosque_outlined,
-                  item.mosqueName.isEmpty ? 'جامع غير محدد' : item.mosqueName,
-                  isDark,
-                ),
-                _infoTag(context, Icons.groups_2_outlined, halaqaName, isDark),
-                _infoTag(context, Icons.card_giftcard_rounded, item.rewardTitle, isDark),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Icon(Icons.stars_rounded, size: 16, color: AppColors.goldDark),
-                const SizedBox(width: 4),
-                Text(
-                  '${item.pointsSpent} نقطة',
+                child: Text(
+                  isDispensed ? 'تم التسليم' : 'قيد الانتظار',
                   style: AppTypography.font(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: AppColors.goldDark,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: statusColor,
                   ),
                 ),
-                const SizedBox(width: 14),
-                Icon(Icons.event_rounded,
-                    size: 15, color: isDark ? Colors.white54 : Colors.grey.shade600),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    _dateTimeFmt.format(_effectiveDate(item)),
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyRegular(context, fontSize: 11.5)
-                        .copyWith(color: isDark ? Colors.white60 : Colors.grey.shade700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _infoTag(
+                Icons.mosque_outlined,
+                item.mosqueName.isEmpty ? 'جامع غير محدد' : item.mosqueName,
+                isDark,
+                primary,
+                textSecondary,
+              ),
+              _infoTag(
+                Icons.groups_2_outlined,
+                halaqaName,
+                isDark,
+                primary,
+                textSecondary,
+              ),
+              _infoTag(
+                Icons.card_giftcard_outlined,
+                item.rewardTitle,
+                isDark,
+                primary,
+                textPrimary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Divider(height: 1, thickness: 0.75, color: dividerColor),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(Icons.stars_rounded, size: 15, color: goldAccent),
+              const SizedBox(width: 4),
+              Text(
+                '${item.pointsSpent} نقطة',
+                style: AppTypography.font(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.6,
+                  color: goldAccent,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Icon(Icons.event_outlined, size: 14, color: textSecondary),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  _dateTimeFmt.format(_effectiveDate(item)),
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 11.4,
+                    color: textSecondary,
                   ),
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'القسيمة: ${item.redemptionCode}'
+            '${item.cashierName != null ? ' • الصراف: ${item.cashierName}' : ''}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.font(
+              fontSize: 11,
+              color: textSecondary.withValues(alpha: 0.8),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'القسيمة: ${item.redemptionCode}'
-              '${item.cashierName != null ? '  •  الصراف: ${item.cashierName}' : ''}',
-              style: AppTypography.bodyRegular(context, fontSize: 11)
-                  .copyWith(color: isDark ? Colors.white38 : Colors.grey.shade500),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _infoTag(BuildContext context, IconData icon, String label, bool isDark) {
+  Widget _infoTag(
+    IconData icon,
+    String label,
+    bool isDark,
+    Color primary,
+    Color textColor,
+  ) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 4.5),
       decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
+        color: primary.withValues(alpha: isDark ? 0.10 : 0.055),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
+          width: 0.8,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: isDark ? Colors.white60 : Colors.grey.shade700),
+          Icon(icon, size: 13, color: textColor.withValues(alpha: 0.85)),
           const SizedBox(width: 5),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 200),
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodyRegular(context, fontSize: 11.5),
+              style: AppTypography.font(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
             ),
           ),
         ],

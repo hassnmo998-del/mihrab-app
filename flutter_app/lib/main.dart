@@ -27,9 +27,15 @@ import 'widgets/help_app_bar_button.dart';
 import 'widgets/help_coach_overlay.dart';
 import 'services/help_state.dart';
 import 'services/developer_chat_service.dart';
+import 'services/news_ticker_service.dart';
 import 'widgets/code_scanner_dialog.dart';
+import 'widgets/news_ticker_bar.dart';
+import 'widgets/startup_moments_overlay.dart';
 import 'widgets/super_admin_login_dialog.dart';
 import 'widgets/app_header_date_widget.dart';
+import 'widgets/donation_header_button.dart';
+import 'presentation/widgets/mihrab_glass.dart';
+import 'screens/discover/discover_navigation.dart';
 import 'screens/discover_screen.dart';
 import 'screens/discover/widgets/quran_reader_view.dart';
 import 'screens/discover/widgets/islamic_zad_hub_view.dart';
@@ -110,9 +116,13 @@ void main() async {
   // أذكار وأدعية نزلت إلى الجهاز بعد هذا الإصدار تُقرأ قبل أول عرض للتبويب
   unawaited(ZadContentService.instance.init());
 
-  // زر «؟» ونافذة التعريف الأول: حالتهما من الجهاز، وردّ المطوّر الجديد يُسأل عنه بصمت
+  // زر «؟» ونافذة التعريف الأول: حالتهما من الجهاز، وردّ المطوّر وبريده والشريط الإخباري يُسأل عنها بصمت
   await HelpState.instance.load();
   unawaited(DeveloperChatService.refreshUnread());
+  unawaited(DeveloperChatService.refreshDevInboxUnread());
+  if (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST')) {
+    unawaited(NewsTickerService.instance.refresh());
+  }
 
   // الأذان يُجدول من بداية التشغيل، لا عند فتح تبويب المواقيت فقط
   if (!kIsWeb) {
@@ -215,9 +225,14 @@ class MasjedApp extends StatelessWidget {
                     GlobalCupertinoLocalizations.delegate,
                   ],
                   builder: (context, child) {
+                    final mq = MediaQuery.of(context);
+                    final effectiveScale = ThemeCubit.clampScaleForWidth(
+                      themeState.fontScale,
+                      mq.size.width,
+                    );
                     return MediaQuery(
-                      data: MediaQuery.of(context).copyWith(
-                        textScaler: TextScaler.linear(themeState.fontScale),
+                      data: mq.copyWith(
+                        textScaler: TextScaler.linear(effectiveScale),
                       ),
                       child: child!,
                     );
@@ -252,6 +267,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
   final GlobalKey _activeMobileTabKey = GlobalKey();
   bool _isFullscreen = false;
   bool _isTogglingFullscreen = false;
+  bool _sidebarCollapsed = false;
   DateTime _lastFullscreenToggle = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _updateLaunchTimer;
   final GlobalKey _helpAnchor = GlobalKey();
@@ -296,11 +312,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     // استمع لـ F11 و Escape عالمياً بدون الحاجة لـ focus
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
 
-    // أول فتحة: الشاشة تتغبّش وتدلّ على زر «؟» (مرة واحدة، وبعد التهيئة والإعداد الأول)
+    // شاشة البداية الدائمة (وترحيب الحلة الجديدة ومشاركتها في أول فتحة فقط)،
+    // وبعد إغلاقها تظهر نافذة التعريف بزر «؟» إن لم تُعرض من قبل.
     if (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST')) {
-      _coachTimer = Timer(const Duration(milliseconds: 1200), () {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !context.read<DataService>().hasCompletedOnboarding) return;
-        HelpCoachOverlay.showIfNeeded(context, _helpAnchor);
+        unawaited(
+          StartupMomentsOverlay.showOnLaunch(
+            context,
+            onClosed: () {
+              if (!mounted) return;
+              _coachTimer?.cancel();
+              _coachTimer = Timer(const Duration(milliseconds: 500), () {
+                if (!mounted || !context.read<DataService>().hasCompletedOnboarding) return;
+                HelpCoachOverlay.showIfNeeded(context, _helpAnchor);
+              });
+            },
+          ),
+        );
       });
     }
 
@@ -351,7 +380,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تحديث محراب v${info.version} جاهز للتثبيت 🚀'),
+        content: Text('تحديث محراب v${info.version} جاهز للتثبيت'),
         action: SnackBarAction(
           label: 'تثبيت الآن',
           onPressed: () => AppUpdateService.instance.installDownloadedUpdate(),
@@ -515,6 +544,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         // تمديد جدول منبّهات الأذان أسبوعين من اليوم
         AdhanService.instance.rescheduleNativeAlarms();
         InstallPresence.onResumed();
+        unawaited(DeveloperChatService.refreshUnread());
+        unawaited(DeveloperChatService.refreshDevInboxUnread());
+        unawaited(NewsTickerService.instance.refresh(countImpression: false));
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -591,151 +623,22 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     });
   }
 
-  void _showUserProfileModal() {
-    final data = context.read<DataService>();
-    final current = data.currentSession;
-    final sessions = data.savedSessions;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final primaryColor = theme.primaryColor;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'الملف الشخصي والحساب',
-                  style: AppTypography.font(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (current == null && sessions.isEmpty) ...[
-              // Visitor View
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkInputFill : AppColors.lightInputFill,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: primaryColor,
-                      child: const Icon(Icons.person_outline, color: Colors.white),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'وضع الزائر العام',
-                            style: AppTypography.font(fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                          Text(
-                            'تصفح المساجد والفعاليات والدروس والمسابقات',
-                            style: AppTypography.font(
-                              fontSize: 12,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _openScanner();
-                },
-                icon: const Icon(Icons.qr_code_scanner),
-                label: Text(
-                  'تسجيل الدخول عبر مسح كود QR أو الرمز',
-                  style: AppTypography.buttonText(),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryColor,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ] else ...[
-              // Simplified Logged In View - Logout Only
-              const SizedBox(height: 10),
-              Icon(
-                Icons.account_circle,
-                size: 64,
-                color: isDark ? Colors.white24 : Colors.black12,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'أنت الآن مسجل الدخول في المنصة',
-                textAlign: TextAlign.center,
-                style: AppTypography.font(fontSize: 14, color: isDark ? Colors.white70 : Colors.black54),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                onPressed: () {
-                  data.logoutCompletely();
-                  Navigator.pop(ctx);
-                  // Force a full rebuild of the app shell to clear states
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(builder: (_) => const MainShell()),
-                    (route) => false,
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('تم تسجيل الخروج الكلي وتصفير كافة الحسابات بنجاح'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.logout, size: 22),
-                label: Text('تسجيل الخروج من الحساب', style: AppTypography.buttonText()),
-              ),
-              const SizedBox(height: 20),
-            ],
-            const SizedBox(height: 10),
-          ],
-        ),
-      ),
-    );
+  void _openDonations() {
+    setState(() {
+      _activeTabId = 'events';
+    });
+    DiscoverNavigation.requestedPage.value = DiscoverNavigation.donationsPage;
+    _ensureActiveMobileTabVisible();
   }
 
-  List<_ShellTab> _getVisibleTabs(DataService data) {
+  List<_ShellTab> _getVisibleTabs(DataService data, {required bool isCompact}) {
     final session = data.currentSession;
     final isManagement = data.appMode == 'management' || data.appMode == 'admin';
     final hasMosqueAdmin = data.hasRole('mosque_admin');
     final hasSheikh = data.hasRole('sheikh');
     final hasCashier = data.hasRole('cashier');
     final hasStudent = data.hasRole('student');
+    final bottomInset = isCompact ? 86.0 : 16.0;
 
     final tabs = <_ShellTab>[];
 
@@ -756,9 +659,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
       shortLabel: 'القرآن',
       icon: Icons.auto_stories_outlined,
       activeIcon: Icons.auto_stories_rounded,
-      widget: QuranReaderView(
-        isDark: Theme.of(context).brightness == Brightness.dark,
-        onExit: () => setState(() => _activeTabId = _previousTabId),
+      widget: Padding(
+        padding: EdgeInsets.only(bottom: isCompact ? 76.0 : 0.0),
+        child: QuranReaderView(
+          isDark: Theme.of(context).brightness == Brightness.dark,
+          onExit: () => setState(() => _activeTabId = _previousTabId),
+        ),
       ),
     ));
 
@@ -766,51 +672,50 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     tabs.add(_ShellTab(
       id: 'islamic_zad',
       label: 'الأذكار والرقية',
-      shortLabel: 'الأذكار والرقية',
+      shortLabel: 'الأذكار',
       icon: Icons.favorite_outline,
       activeIcon: Icons.favorite_rounded,
-      widget: RefreshIndicator(
+      widget: IslamicZadHubView(
+        isDark: Theme.of(context).brightness == Brightness.dark,
+        bottomPadding: bottomInset,
         onRefresh: () => Future.wait([data.syncWithSupabase(), ZadContentService.instance.sync()]),
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: IslamicZadHubView(
-            isDark: Theme.of(context).brightness == Brightness.dark,
-          ),
-        ),
       ),
     ));
 
     // 4. Comprehensive Islamic Library (المكتبة الشاملة)
-    tabs.add(const _ShellTab(
+    tabs.add(_ShellTab(
       id: 'library',
       label: 'المكتبة الشاملة',
       shortLabel: 'المكتبة',
       icon: Icons.local_library_outlined,
       activeIcon: Icons.local_library_rounded,
-      widget: LibraryScreen(),
+      widget: LibraryScreen(
+        isDark: Theme.of(context).brightness == Brightness.dark,
+        bottomPadding: bottomInset,
+      ),
     ));
 
     // 5. Adhan & Prayer Times
     tabs.add(_ShellTab(
       id: 'prayer_times',
       label: 'الأذان ومواقيت الصلاة',
-      shortLabel: 'الأذان والمواقيت',
+      shortLabel: 'الأذان',
       icon: Icons.access_time_filled_outlined,
       activeIcon: Icons.access_time_filled_rounded,
       widget: RefreshIndicator(
         onRefresh: () => data.syncWithSupabase(),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: EdgeInsets.zero,
           child: PrayerTimesQiblaView(
             isDark: Theme.of(context).brightness == Brightness.dark,
+            bottomPadding: bottomInset,
           ),
         ),
       ),
     ));
 
-    // 2. Mosque Admin tab (unlocked in management mode OR if mosque_admin role active)
+    // 6. Mosque Admin tab
     if (isManagement || hasMosqueAdmin) {
       tabs.add(_ShellTab(
         id: 'mosque_admin',
@@ -818,11 +723,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         shortLabel: 'المسجد',
         icon: Icons.mosque_outlined,
         activeIcon: Icons.mosque,
-        widget: MosqueAdminScreen(session: data.getSessionForRole('mosque_admin') ?? session),
+        widget: MosqueAdminScreen(
+          session: data.getSessionForRole('mosque_admin') ?? session,
+          bottomPadding: bottomInset,
+        ),
       ));
     }
 
-    // 3. Sheikh tab (unlocked in management mode OR if mosque_admin OR sheikh active)
+    // 7. Sheikh tab
     if (isManagement || hasMosqueAdmin || hasSheikh) {
       tabs.add(_ShellTab(
         id: 'sheikh',
@@ -830,12 +738,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         shortLabel: 'الحلقة',
         icon: Icons.menu_book_outlined,
         activeIcon: Icons.menu_book,
-        widget: SheikhScreen(session: data.getSessionForRole('sheikh') ?? session),
+        widget: SheikhScreen(
+          session: data.getSessionForRole('sheikh') ?? session,
+          bottomPadding: bottomInset,
+        ),
       ));
     }
 
-    // 4. Student tab — like its siblings, hidden until the student's code is scanned
-    //    from the authorization portal.
+    // 8. Student tab
     if (isManagement || hasStudent) {
       final studentCount = data.getStudentSessions().length;
       final label = studentCount > 1 ? 'ملفات الأبناء' : 'تفاصيل الطالب';
@@ -846,24 +756,26 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         shortLabel: shortLabel,
         icon: Icons.school_outlined,
         activeIcon: Icons.school,
-        widget: StudentScreen(session: data.getSessionForRole('student') ?? session),
+        widget: StudentScreen(
+          session: data.getSessionForRole('student') ?? session,
+          bottomPadding: bottomInset,
+        ),
       ));
     }
 
-    // 5. Rankings — opens alongside any portal-unlocked tab (admin, sheikh, student),
-    //    but not for a cashier-only session.
+    // 9. Rankings
     if (isManagement || hasMosqueAdmin || hasSheikh || hasStudent) {
-      tabs.add(const _ShellTab(
+      tabs.add(_ShellTab(
         id: 'rankings',
         label: 'لوحة الترتيب',
-        shortLabel: 'الترتيب والأبطال',
+        shortLabel: 'الأبطال',
         icon: Icons.emoji_events_outlined,
         activeIcon: Icons.emoji_events,
-        widget: CompetitionScreen(),
+        widget: CompetitionScreen(bottomPadding: bottomInset),
       ));
     }
 
-    // 6. Cashier tab (unlocked in management mode OR if mosque_admin OR cashier active)
+    // 10. Cashier tab
     if (isManagement || hasMosqueAdmin || hasCashier) {
       tabs.add(_ShellTab(
         id: 'cashier',
@@ -871,11 +783,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         shortLabel: 'الصراف',
         icon: Icons.point_of_sale_outlined,
         activeIcon: Icons.point_of_sale,
-        widget: CashierScreen(key: _cashierKey),
+        widget: CashierScreen(
+          key: _cashierKey,
+          bottomPadding: bottomInset,
+        ),
       ));
     }
 
-    // 7. Authorization Portal tab (available in personal mode for progressive disclosure)
+    // 11. Authorization Portal tab
     if (!isManagement) {
       tabs.add(_ShellTab(
         id: 'portal',
@@ -884,6 +799,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
         icon: Icons.security_outlined,
         activeIcon: Icons.security_rounded,
         widget: ManagementPortalScreen(
+          bottomPadding: bottomInset,
           onNavigateToTab: (tabIdx) {
             if (tabIdx == 1) {
               _onTabSelected('mosque_admin');
@@ -908,188 +824,215 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final session = data.currentSession;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final primaryColor = theme.primaryColor;
+    final primaryColor = theme.colorScheme.primary;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isCompact = screenWidth < 600;
 
-    final visibleTabs = _getVisibleTabs(data);
+    final visibleTabs = _getVisibleTabs(data, isCompact: isCompact);
     int currentIdx = visibleTabs.indexWhere((t) => t.id == _activeTabId);
     if (currentIdx == -1) {
       currentIdx = 0;
       _activeTabId = visibleTabs.first.id;
     }
 
-    // Phones get a slimmer header so the date and actions fit without clipping.
-    final isCompact = MediaQuery.sizeOf(context).width < 600;
-    final logoSize = isCompact ? 36.0 : 44.0;
     final compactActionStyle = isCompact
         ? const ButtonStyle(
             visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(EdgeInsets.all(6)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: WidgetStatePropertyAll(EdgeInsets.zero),
             minimumSize: WidgetStatePropertyAll(Size(36, 36)),
           )
         : null;
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: isCompact ? 58 : 74,
-        titleSpacing: isCompact ? 12 : 16,
-        title: Padding(
-          padding: isCompact
-              ? const EdgeInsets.only(top: 4.0, bottom: 2.0)
-              : const EdgeInsets.only(top: 14.0, bottom: 6.0),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  width: logoSize,
-                  height: logoSize,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: logoSize,
-                    height: logoSize,
-                    decoration: BoxDecoration(
-                      color: AppColors.emeraldPrimary.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(Icons.mosque, color: AppColors.emeraldPrimary, size: 22),
-                  ),
-                ),
-              ),
-              SizedBox(width: isCompact ? 8 : 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onLongPress: _showSuperAdminLogin,
-                      child: Text(
-                        'مَنَصَّة مِحْرَاب',
-                        style: AppTypography.font(
-                          fontWeight: FontWeight.w800,
-                          fontSize: isCompact ? 17.5 : 21,
-                          height: 1.2,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    SizedBox(height: isCompact ? 1 : 3),
-                    AppHeaderDateWidget(compact: isCompact),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          // زر «؟»: فيديوهات التعلّم والتواصل مع المطوّر، بجانب الإعدادات
-          HelpAppBarButton(style: compactActionStyle, anchorKey: _helpAnchor),
-          if (!isCompact) const SizedBox(width: 4),
-
-          // Settings Button
-          IconButton(
-            style: compactActionStyle,
-            tooltip: 'إعدادات المظهر والخط',
-            icon: Icon(Icons.tune_rounded, color: primaryColor),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
-          ),
-          if (!isCompact) const SizedBox(width: 4),
-
-          // Dark/Light Theme Switcher
-          IconButton(
-            style: compactActionStyle,
-            tooltip: isDark ? 'الوضع النهاري' : 'الوضع الليلي',
-            icon: Icon(
-              isDark ? Icons.light_mode : Icons.dark_mode,
-              color: isDark ? AppColors.sunsetGlow : primaryColor,
-            ),
-            onPressed: () {
-              data.toggleTheme();
-              try {
-                context.read<ThemeCubit>().setTheme(data.isDarkMode);
-              } catch (_) {}
-            },
-          ),
-          if (!isCompact) const SizedBox(width: 4),
-
-          // Fullscreen Button (Desktop only)
-          if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) ...[
-            IconButton(
-              style: compactActionStyle,
-              tooltip: _isFullscreen ? 'إنهاء ملء الشاشة (F11 / Esc)' : 'ملء الشاشة (F11)',
-              icon: Icon(
-                _isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                color: primaryColor,
-              ),
-              onPressed: _toggleFullscreen,
-            ),
-            if (!isCompact) const SizedBox(width: 4),
-          ],
-
-          // Profile Button
-          IconButton(
-            style: compactActionStyle,
-            tooltip: 'الملف الشخصي والحساب',
-            icon: CircleAvatar(
-              radius: 14,
-              backgroundColor: primaryColor.withValues(alpha: 0.15),
-              child: Icon(
-                session != null ? Icons.person : Icons.account_circle_outlined,
-                size: 18,
-                color: primaryColor,
-              ),
-            ),
-            onPressed: _showUserProfileModal,
-          ),
-          SizedBox(width: isCompact ? 4 : 8),
-        ],
-        // Top Horizontal Tabs Row (Desktop / Wide screens only)
-        bottom: isCompact
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                    border: Border(
-                      top: BorderSide(color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder, width: 0.8),
-                      bottom: BorderSide(color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder, width: 0.8),
-                    ),
-                  ),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    child: Row(
+    final titleBlock = Column(
+      key: const ValueKey('headerTitleBlock'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: ListenableBuilder(
+                listenable: HelpState.instance,
+                builder: (context, _) {
+                  final devUnread = HelpState.instance.devInboxUnreadCount;
+                  return GestureDetector(
+                    onLongPress: _showSuperAdminLogin,
+                    child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        for (int i = 0; i < visibleTabs.length; i++) ...[
-                          _buildNavTab(
-                            isCompact: false,
-                            isSelected: visibleTabs[i].id == _activeTabId,
-                            label: visibleTabs[i].label,
-                            icon: visibleTabs[i].icon,
-                            activeIcon: visibleTabs[i].activeIcon,
-                            primaryColor: primaryColor,
-                            onTap: () => _onTabSelected(visibleTabs[i].id),
+                        Text(
+                          'مَنَصَّة مِحْرَاب',
+                          style: AppTypography.font(
+                            fontWeight: FontWeight.w800,
+                            fontSize: isCompact ? 17 : 21,
+                            height: 1.15,
+                            color: isDark
+                                ? AppColors.darkTextPrimary
+                                : AppColors.lightTextPrimary,
                           ),
-                          if (i < visibleTabs.length - 1) const SizedBox(width: 8),
-                        ],
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (devUnread > 0)
+                          PositionedDirectional(
+                            top: -6,
+                            start: -5,
+                            child: _UnreadCountBadge(
+                              key: const ValueKey('devInboxTitleBadge'),
+                              count: devUnread,
+                            ),
+                          ),
                       ],
                     ),
+                  );
+                },
+              ),
+            ),
+            SizedBox(width: isCompact ? 7 : 9),
+            // زر «؟» بجانب اسم المنصة مباشرةً ليبقى بارزاً ومضيئاً وتتنفس أيقونات اليسار براحة
+            HelpAppBarButton(
+              anchorKey: _helpAnchor,
+              compact: isCompact,
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        AppHeaderDateWidget(compact: isCompact),
+      ],
+    );
+
+    final actionWidgets = <Widget>[
+      // زر الإعدادات (ترس بالنمط السابق الأنيق، ويضم الملف الشخصي وتبديل الوضع الفاتح/الداكن،
+      // وتظهر فوقه نقطة حمراء مع الرقم عند وصول ردّ من المطوّر)
+      ListenableBuilder(
+        listenable: HelpState.instance,
+        builder: (context, _) {
+          final replyUnread = HelpState.instance.unreadReplyCount;
+          return Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                key: const ValueKey('headerSettingsButton'),
+                style: compactActionStyle,
+                constraints: isCompact
+                    ? const BoxConstraints.tightFor(width: 36, height: 36)
+                    : null,
+                padding: isCompact ? EdgeInsets.zero : null,
+                tooltip: replyUnread > 0
+                    ? 'الإعدادات والحساب (لديك $replyUnread ردّ جديد من المطوّر)'
+                    : 'الإعدادات والحساب',
+                icon: Icon(
+                  Icons.settings_rounded,
+                  color: primaryColor,
+                  size: isCompact ? 21 : 22,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  );
+                },
+              ),
+              if (replyUnread > 0)
+                PositionedDirectional(
+                  top: isCompact ? -1 : 3,
+                  end: isCompact ? -1 : 3,
+                  child: IgnorePointer(
+                    child: _UnreadCountBadge(
+                      key: const ValueKey('settingsUnreadReplyBadge'),
+                      count: replyUnread,
+                    ),
                   ),
                 ),
-              ),
+            ],
+          );
+        },
       ),
-      body: visibleTabs[currentIdx].widget,
+
+      // زر ملء الشاشة (سطح المكتب الواسع فقط)
+      if (!isCompact && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) ...[
+        const SizedBox(width: 4),
+        IconButton(
+          style: compactActionStyle,
+          tooltip: _isFullscreen ? 'إنهاء ملء الشاشة (F11 / Esc)' : 'ملء الشاشة (F11)',
+          icon: Icon(
+            _isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+            color: primaryColor,
+          ),
+          onPressed: _toggleFullscreen,
+        ),
+      ],
+
+      SizedBox(width: isCompact ? 7 : 10),
+
+      // زر التبرع بقلب أحمر نابض (بدل الملف الشخصي الذي نُقل إلى الإعدادات)
+      ValueListenableBuilder<int>(
+        valueListenable: DiscoverNavigation.currentPage,
+        builder: (context, subPage, _) {
+          final donationActive =
+              _activeTabId == 'events' && subPage == DiscoverNavigation.donationsPage;
+          return DonationHeaderButton(
+            isActive: donationActive,
+            compact: isCompact,
+            onTap: _openDonations,
+          );
+        },
+      ),
+    ];
+
+    return Scaffold(
+      extendBody: isCompact,
+      appBar: AppBar(
+        toolbarHeight: isCompact ? 60 : 68,
+        titleSpacing: isCompact ? 0 : 16,
+        scrolledUnderElevation: 0,
+        // على الهاتف نجمع العنوان (+ زر «؟») والتاريخ وأيقونات اليسار المريحة في صف واحد
+        // بلا فراغ NavigationToolbar الزائد حتى يرتاح التاريخ والأيقونات معاً.
+        title: isCompact
+            ? Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 10),
+                child: Row(
+                  children: [
+                    Expanded(child: titleBlock),
+                    const SizedBox(width: 8),
+                    ...actionWidgets,
+                  ],
+                ),
+              )
+            : titleBlock,
+        actions: isCompact ? const [] : [...actionWidgets, const SizedBox(width: 14)],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const NewsTickerBar(),
+          Expanded(
+            child: isCompact
+                ? visibleTabs[currentIdx].widget
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildDesktopFloatingSidebar(
+                        visibleTabs: visibleTabs,
+                        primaryColor: primaryColor,
+                        isDark: isDark,
+                        screenWidth: screenWidth,
+                      ),
+                      Expanded(
+                        child: ClipRect(
+                          child: visibleTabs[currentIdx].widget,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
       bottomNavigationBar: isCompact
           ? _buildMobileBottomBar(
               visibleTabs: visibleTabs,
@@ -1101,77 +1044,255 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     );
   }
 
+  /// شريط التنقل الجانبي العائم الزجاجي المضيء للشاشات الكبيرة (ويندوز واللابتوب والتابلت).
+  Widget _buildDesktopFloatingSidebar({
+    required List<_ShellTab> visibleTabs,
+    required Color primaryColor,
+    required bool isDark,
+    required double screenWidth,
+  }) {
+    final autoCompactRail = screenWidth < 820;
+    final collapsed = autoCompactRail || _sidebarCollapsed;
+    final sidebarWidth = collapsed ? 74.0 : (screenWidth >= 1200 ? 226.0 : 204.0);
+    final dividerColor = primaryColor.withValues(alpha: isDark ? 0.22 : 0.14);
+
+    return AnimatedContainer(
+      key: const ValueKey('desktopFloatingGlassSidebar'),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      width: sidebarWidth + 18,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 6, 14),
+      child: Container(
+        decoration: BoxDecoration(
+          color: MihrabGlass.cardFill(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: MihrabGlass.glowingBorder(context),
+            width: 1.2,
+          ),
+          boxShadow: MihrabGlass.glowShadows(context, floating: true),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(23),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final showExpanded = !collapsed && constraints.maxWidth >= 140;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ListView.separated(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: showExpanded ? 10 : 8,
+                        vertical: 12,
+                      ),
+                      itemCount: visibleTabs.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 5),
+                      itemBuilder: (context, i) {
+                        final tab = visibleTabs[i];
+                        return _buildDesktopSidebarItem(
+                          tab: tab,
+                          isSelected: tab.id == _activeTabId,
+                          collapsed: !showExpanded,
+                          primaryColor: primaryColor,
+                          isDark: isDark,
+                        );
+                      },
+                    ),
+                  ),
+                  if (!autoCompactRail) ...[
+                    Divider(height: 1, thickness: 0.9, color: dividerColor),
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Tooltip(
+                        message: _sidebarCollapsed
+                            ? 'توسيع الشريط الجانبي'
+                            : 'طي الشريط الجانبي',
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const ValueKey('desktopSidebarToggleButton'),
+                            onTap: () => setState(
+                              () => _sidebarCollapsed = !_sidebarCollapsed,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              height: 36,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: showExpanded ? 10 : 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primaryColor.withValues(
+                                  alpha: isDark ? 0.10 : 0.06,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    _sidebarCollapsed
+                                        ? Icons.keyboard_double_arrow_left_rounded
+                                        : Icons.keyboard_double_arrow_right_rounded,
+                                    size: 18,
+                                    color: primaryColor,
+                                  ),
+                                  if (showExpanded) ...[
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'طي القائمة',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.font(
+                                          fontSize: 11.8,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDark
+                                              ? Colors.white70
+                                              : AppColors.lightTextSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopSidebarItem({
+    required _ShellTab tab,
+    required bool isSelected,
+    required bool collapsed,
+    required Color primaryColor,
+    required bool isDark,
+  }) {
+    final textColor = isSelected
+        ? (isDark ? Colors.white : primaryColor)
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.86)
+            : AppColors.lightTextPrimary.withValues(alpha: 0.84));
+
+    final tile = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _onTabSelected(tab.id),
+        borderRadius: BorderRadius.circular(16),
+        hoverColor: primaryColor.withValues(alpha: isDark ? 0.12 : 0.08),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 190),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : 12,
+            vertical: collapsed ? 11 : 10,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? primaryColor.withValues(alpha: isDark ? 0.24 : 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected
+                  ? primaryColor.withValues(alpha: isDark ? 0.80 : 0.58)
+                  : Colors.transparent,
+              width: 1.15,
+            ),
+          ),
+          child: collapsed
+              ? Center(
+                  child: Icon(
+                    isSelected ? tab.activeIcon : tab.icon,
+                    size: 21,
+                    color: isSelected
+                        ? primaryColor
+                        : (isDark
+                            ? Colors.white70
+                            : AppColors.lightTextSecondary),
+                  ),
+                )
+              : Row(
+                  children: [
+                    Icon(
+                      isSelected ? tab.activeIcon : tab.icon,
+                      size: 19,
+                      color: isSelected
+                          ? primaryColor
+                          : (isDark
+                              ? Colors.white70
+                              : AppColors.lightTextSecondary),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        tab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.font(
+                          fontSize: 13.2,
+                          fontWeight:
+                              isSelected ? FontWeight.w800 : FontWeight.w700,
+                          color: textColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+
+    if (collapsed) {
+      return Tooltip(message: tab.label, child: tile);
+    }
+    return tile;
+  }
+
+  /// شريط التنقل السفلي العائم الزجاجي المضيء (ثابت الحجم، زوايا ناعمة، المحتوى يتمرر عرضياً داخله).
   Widget _buildMobileBottomBar({
     required List<_ShellTab> visibleTabs,
     required int currentIdx,
     required Color primaryColor,
     required bool isDark,
   }) {
-    final bgColor = isDark ? AppColors.darkSurface : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.lightBorder;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: bgColor,
-        border: Border(
-          top: BorderSide(color: borderColor, width: 0.8),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.07),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // When tabs exceed 4 or don't have enough width per tab (minimum 76px per tab),
-              // enable smooth horizontal scrolling so text never truncates or cramps.
-              final isScrollable = visibleTabs.length > 4 || (constraints.maxWidth / visibleTabs.length) < 76;
-              if (!isScrollable) {
-                return Row(
-                  children: [
-                    for (final tab in visibleTabs)
-                      Expanded(
-                        child: _buildMobileBottomNavItem(
-                          tab: tab,
-                          isSelected: tab.id == _activeTabId,
-                          primaryColor: primaryColor,
-                          isDark: isDark,
-                        ),
-                      ),
-                  ],
-                );
-              }
-
-              return SingleChildScrollView(
-                controller: _mobileBottomNavScrollController,
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    for (final tab in visibleTabs)
-                      Padding(
-                        key: tab.id == _activeTabId ? _activeMobileTabKey : null,
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: _buildMobileBottomNavItem(
-                          tab: tab,
-                          isSelected: tab.id == _activeTabId,
-                          primaryColor: primaryColor,
-                          isDark: isDark,
-                          isScrollable: true,
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: MihrabFrostedBar(
+          key: const ValueKey('floatingGlassBottomNav'),
+          height: 58,
+          borderRadius: BorderRadius.circular(26),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: SingleChildScrollView(
+            controller: _mobileBottomNavScrollController,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                for (final tab in visibleTabs)
+                  Padding(
+                    key: tab.id == _activeTabId ? _activeMobileTabKey : null,
+                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                    child: _buildMobileBottomNavItem(
+                      tab: tab,
+                      isSelected: tab.id == _activeTabId,
+                      primaryColor: primaryColor,
+                      isDark: isDark,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1183,40 +1304,43 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
     required bool isSelected,
     required Color primaryColor,
     required bool isDark,
-    bool isScrollable = false,
   }) {
-    final activeColor = primaryColor;
-    final inactiveColor = isDark ? Colors.white60 : Colors.black54;
+    final textColor = isSelected
+        ? (isDark ? Colors.white : primaryColor)
+        : (isDark ? Colors.white.withValues(alpha: 0.90) : AppColors.lightTextPrimary.withValues(alpha: 0.85));
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _onTabSelected(tab.id),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          constraints: isScrollable ? const BoxConstraints(minWidth: 70) : null,
-          padding: EdgeInsets.symmetric(
-            vertical: 4,
-            horizontal: isScrollable ? 10 : 2,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minWidth: 66),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? primaryColor.withValues(alpha: isDark ? 0.28 : 0.16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: isSelected
+                ? Border.all(
+                    color: primaryColor.withValues(alpha: isDark ? 0.85 : 0.65),
+                    width: 1.2,
+                  )
+                : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? activeColor.withValues(alpha: isDark ? 0.22 : 0.14)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.rPill),
-                ),
-                child: Icon(
-                  isSelected ? tab.activeIcon : tab.icon,
-                  size: 21,
-                  color: isSelected ? activeColor : inactiveColor,
-                ),
+              Icon(
+                isSelected ? tab.activeIcon : tab.icon,
+                size: 20,
+                color: isSelected
+                    ? primaryColor
+                    : (isDark ? Colors.white.withValues(alpha: 0.78) : AppColors.lightTextSecondary),
               ),
               const SizedBox(height: 2),
               Text(
@@ -1226,57 +1350,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver, Wind
                 textAlign: TextAlign.center,
                 style: AppTypography.font(
                   fontSize: 10.5,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                  color: isSelected ? activeColor : inactiveColor,
+                  height: 1.15,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                  color: textColor,
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavTab({
-    bool isCompact = false,
-    required bool isSelected,
-    required String label,
-    required IconData icon,
-    required IconData activeIcon,
-    required Color primaryColor,
-    required VoidCallback onTap,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeBg = primaryColor;
-    final inactiveText = isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.rPill),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: isCompact ? 6 : 8),
-        decoration: BoxDecoration(
-          color: isSelected ? activeBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppRadius.rPill),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? activeIcon : icon,
-              size: 16,
-              color: isSelected ? Colors.white : inactiveText,
-            ),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: AppTypography.font(
-                fontSize: 12.5,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: isSelected ? Colors.white : inactiveText,
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -1299,4 +1379,45 @@ class _ShellTab {
     required this.activeIcon,
     required this.widget,
   });
+}
+
+/// شارة حمراء مضيئة تحمل عدد الرسائل غير المقروءة فوق «منصة محراب» أو أيقونة الإعدادات.
+class _UnreadCountBadge extends StatelessWidget {
+  final int count;
+
+  const _UnreadCountBadge({super.key, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final label = count > 99 ? '99+' : '$count';
+    return Container(
+      constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFEF4444),
+        borderRadius: BorderRadius.circular(AppRadius.rPill),
+        border: Border.all(
+          color: isDark ? AppColors.darkSurface : Colors.white,
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.55),
+            blurRadius: 6,
+          ),
+        ],
+      ),
+      child: Text(
+        label,
+        style: AppTypography.font(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+          height: 1.05,
+        ),
+      ),
+    );
+  }
 }

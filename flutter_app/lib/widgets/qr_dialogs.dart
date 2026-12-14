@@ -10,7 +10,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
+import '../presentation/widgets/mihrab_glass.dart';
+import '../screens/admin/widgets/admin_glass_sheets.dart';
 
+/// نافذة المسح الشاملة للباركود (الصراف، الفعاليات، الأقسام) بالتصميم الزجاجي الموحّد.
 class UniversalQrScannerDialog extends StatefulWidget {
   final String title;
   final String hintText;
@@ -24,7 +27,8 @@ class UniversalQrScannerDialog extends StatefulWidget {
   });
 
   @override
-  State<UniversalQrScannerDialog> createState() => _UniversalQrScannerDialogState();
+  State<UniversalQrScannerDialog> createState() =>
+      _UniversalQrScannerDialogState();
 }
 
 class _UniversalQrScannerDialogState extends State<UniversalQrScannerDialog> {
@@ -32,9 +36,12 @@ class _UniversalQrScannerDialogState extends State<UniversalQrScannerDialog> {
   final TextEditingController _manualCtrl = TextEditingController();
   bool _hasScanned = false;
   bool _showManual = false;
+  bool _torchOn = false;
 
   bool get _isCameraSupported =>
-      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
   void initState() {
@@ -56,10 +63,18 @@ class _UniversalQrScannerDialogState extends State<UniversalQrScannerDialog> {
     super.dispose();
   }
 
+  Future<void> _toggleTorch() async {
+    final ctrl = _scannerController;
+    if (ctrl == null) return;
+    try {
+      await ctrl.toggleTorch();
+      if (mounted) setState(() => _torchOn = !_torchOn);
+    } catch (_) {}
+  }
+
   void _onDetect(BarcodeCapture capture) {
     if (_hasScanned) return;
-    final List<Barcode> barcodes = capture.barcodes;
-    for (final barcode in barcodes) {
+    for (final barcode in capture.barcodes) {
       final code = barcode.rawValue;
       if (code != null && code.trim().isNotEmpty) {
         _hasScanned = true;
@@ -73,132 +88,236 @@ class _UniversalQrScannerDialogState extends State<UniversalQrScannerDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final dialogBg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final hairline = primary.withValues(alpha: isDark ? 0.22 : 0.14);
+
+    final mediaQuery = MediaQuery.of(context);
+    final availableHeight =
+        mediaQuery.size.height - mediaQuery.viewInsets.bottom - 36;
+    final maxDialogHeight = availableHeight.clamp(340.0, 560.0);
 
     return Dialog(
-      backgroundColor: dialogBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       child: Container(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        key: const ValueKey('universalQrScannerGlassDialog'),
+        constraints: BoxConstraints(maxWidth: 420, maxHeight: maxDialogHeight),
+        decoration: BoxDecoration(
+          color: MihrabGlass.cardFill(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: MihrabGlass.glowingBorder(context),
+            width: 1.25,
+          ),
+          boxShadow: MihrabGlass.glowShadows(context, floating: true),
         ),
-        padding: const EdgeInsets.all(22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.qr_code_scanner_rounded, color: theme.colorScheme.primary, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: AppTypography.titleBold(context, fontSize: 16),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.hintText,
-              style: AppTypography.verveSubtitle(context),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-
-            if (!_showManual && _isCameraSupported && _scannerController != null) ...[
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Stack(
+            // الترويسة الزجاجية
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 16, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
                     alignment: Alignment.center,
-                    children: [
-                      ExcludeSemantics(
-                        child: MobileScanner(
-                          controller: _scannerController!,
-                          onDetect: _onDetect,
-                        ),
+                    decoration: BoxDecoration(
+                      color: MihrabGlass.cardFill(context, tint: primary),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: primary.withValues(alpha: isDark ? 0.50 : 0.34),
                       ),
-                      Container(
-                        width: 210,
-                        height: 210,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: AppColors.terracottaPrimary, width: 2.5),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
+                    ),
+                    child: Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: primary,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 15.2,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
                       ),
-                    ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  AdminCardIconAction(
+                    icon: Icons.close_rounded,
+                    tooltip: 'إغلاق',
+                    color: textSecondary,
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+
+            Divider(height: 1, thickness: 0.9, color: hairline),
+
+            if (widget.hintText.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Text(
+                  widget.hintText,
+                  style: AppTypography.font(
+                    fontSize: 12.2,
+                    height: 1.4,
+                    color: textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+
+            if (!_showManual &&
+                _isCameraSupported &&
+                _scannerController != null) ...[
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                  child: SizedBox(
+                    height: 300,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          ExcludeSemantics(
+                            child: MobileScanner(
+                              controller: _scannerController!,
+                              onDetect: _onDetect,
+                            ),
+                          ),
+                          IgnorePointer(
+                            child: CustomPaint(
+                              size: const Size(210, 210),
+                              painter: _UniversalViewfinderPainter(
+                                color: primary,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Material(
+                              color: Colors.black.withValues(alpha: 0.50),
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: _toggleTorch,
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: _torchOn
+                                          ? primary
+                                          : Colors.white.withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _torchOn
+                                        ? Icons.flash_on_rounded
+                                        : Icons.flash_off_rounded,
+                                    size: 19,
+                                    color: _torchOn ? primary : Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.terracottaPrimary,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+                child: Center(
+                  child: AdminHeaderActionPill(
+                    label: 'أو الإدخال اليدوي للرمز',
+                    icon: Icons.keyboard_rounded,
+                    onTap: () => setState(() => _showManual = true),
+                  ),
                 ),
-                onPressed: () => setState(() => _showManual = true),
-                icon: const Icon(Icons.keyboard_outlined, size: 18),
-                label: Text('أو الإدخال اليدوي للرمز', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
               ),
             ] else ...[
-              Expanded(
-                child: Center(
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       TextField(
                         controller: _manualCtrl,
                         textCapitalization: TextCapitalization.characters,
-                        style: AppTypography.bodyRegular(context, fontSize: 14),
-                        decoration: InputDecoration(
-                          labelText: 'رمز الكود المعلق أو القسيمة',
-                          hintText: 'مثال: VCH-1234 أو WM-XXXX',
-                          prefixIcon: const Icon(Icons.pin_outlined),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.font(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.6,
+                          color: textPrimary,
                         ),
+                        decoration: adminInputDecoration(
+                          context,
+                          label: 'رمز الكود المعلق أو القسيمة',
+                          hint: 'مثال: VCH-1234 أو WM-XXXX',
+                          prefixIcon: Icons.pin_outlined,
+                        ),
+                        onSubmitted: (v) {
+                          final c = v.trim();
+                          if (c.isNotEmpty) widget.onCodeScanned(c);
+                        },
                       ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: theme.colorScheme.primary,
-                            foregroundColor: Colors.white,
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            elevation: 0,
+                      const SizedBox(height: 14),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          onPressed: () {
-                            final c = _manualCtrl.text.trim();
-                            if (c.isNotEmpty) {
-                              widget.onCodeScanned(c);
-                            }
-                          },
-                          child: Text('تأكيد الرمز', style: AppTypography.buttonText()),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          elevation: 0,
+                        ),
+                        onPressed: () {
+                          final c = _manualCtrl.text.trim();
+                          if (c.isNotEmpty) {
+                            widget.onCodeScanned(c);
+                          }
+                        },
+                        child: Text(
+                          'تأكيد الرمز',
+                          style: AppTypography.font(
+                            fontSize: 13.8,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                       if (_isCameraSupported) ...[
-                        const SizedBox(height: 10),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: isDark ? Colors.white70 : AppColors.lightTextPrimary,
+                        const SizedBox(height: 12),
+                        Center(
+                          child: AdminHeaderActionPill(
+                            label: 'العودة لمسح الكاميرا',
+                            icon: Icons.camera_alt_rounded,
+                            onTap: () => setState(() => _showManual = false),
                           ),
-                          onPressed: () => setState(() => _showManual = false),
-                          icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                          label: Text('العودة لمسح الكاميرا', style: AppTypography.buttonText(color: isDark ? Colors.white70 : AppColors.lightTextPrimary)),
                         ),
                       ],
                     ],
@@ -211,6 +330,59 @@ class _UniversalQrScannerDialogState extends State<UniversalQrScannerDialog> {
       ),
     );
   }
+}
+
+class _UniversalViewfinderPainter extends CustomPainter {
+  final Color color;
+
+  const _UniversalViewfinderPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final borderPaint = Paint()
+      ..color = color.withValues(alpha: 0.35)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(20)),
+      borderPaint,
+    );
+
+    final cornerPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..strokeCap = StrokeCap.round;
+
+    const len = 28.0;
+    const r = 20.0;
+    final w = size.width;
+    final h = size.height;
+
+    final path = Path()
+      ..moveTo(0, len)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..lineTo(len, 0)
+      ..moveTo(w - len, 0)
+      ..lineTo(w - r, 0)
+      ..quadraticBezierTo(w, 0, w, r)
+      ..lineTo(w, len)
+      ..moveTo(w, h - len)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(w - len, h)
+      ..moveTo(len, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..lineTo(0, h - len);
+
+    canvas.drawPath(path, cornerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _UniversalViewfinderPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class StudentRedemptionQrDialog extends StatelessWidget {
@@ -227,134 +399,179 @@ class StudentRedemptionQrDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final dialogBg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final qrSize = (screenWidth * 0.42).clamp(130.0, 180.0);
 
     return Dialog(
-      backgroundColor: dialogBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: ConstrainedBox(
+      child: Container(
         constraints: BoxConstraints(
           maxWidth: 390,
           maxHeight: screenHeight * 0.88,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.qr_code_scanner_rounded,
-                      color: theme.colorScheme.primary, size: 30),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'أبرز هويتك للصراف',
-                  style: AppTypography.titleBold(context, fontSize: 17),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'يرجى التوجه لصراف المسجد ومسح الكود الخاص بك لاستلام جائزة (${reward.title})',
-                  style: AppTypography.verveSubtitle(context),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 14),
-
-                // Student Barcode
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 14,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: QrImageView(
-                    data: student.code,
-                    version: QrVersions.auto,
-                    size: qrSize,
-                    backgroundColor: Colors.white,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: MihrabGlass.cardFill(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: MihrabGlass.glowingBorder(context),
+            width: 1.25,
+          ),
+          boxShadow: MihrabGlass.glowShadows(context, floating: true),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: MihrabGlass.cardFill(context, tint: primary),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.50 : 0.34),
                   ),
                 ),
-                const SizedBox(height: 14),
-
-                // Summary
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
+                child: Icon(
+                  Icons.qr_code_scanner_rounded,
+                  color: primary,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'أبرز هويتك للصراف',
+                style: AppTypography.font(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'يرجى التوجه لصراف المسجد ومسح الكود الخاص بك لاستلام جائزة (${reward.title})',
+                style: AppTypography.font(
+                  fontSize: 12.2,
+                  height: 1.45,
+                  color: textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: primary.withValues(alpha: 0.22)),
+                ),
+                child: QrImageView(
+                  data: student.code,
+                  version: QrVersions.auto,
+                  size: qrSize,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.045)
+                      : primary.withValues(alpha: 0.045),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
                   ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('اسم الطالب:',
-                              style: AppTypography.verveSubtitle(context)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              student.fullName,
-                              textAlign: TextAlign.end,
-                              style: AppTypography.titleBold(context, fontSize: 13.5),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'اسم الطالب:',
+                          style: AppTypography.font(
+                            fontSize: 12.2,
+                            color: textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            student.fullName,
+                            textAlign: TextAlign.end,
+                            style: AppTypography.font(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: textPrimary,
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('كود الطالب:',
-                              style: AppTypography.verveSubtitle(context)),
-                          const SizedBox(width: 8),
-                          Text(
-                            student.code,
-                            style: AppTypography.titleBold(
-                              context,
-                              fontSize: 15,
-                              color: AppColors.terracottaPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ],
                     ),
-                    onPressed: () => Navigator.pop(context),
-                    child: Text('إغلاق', style: AppTypography.buttonText()),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'كود الطالب:',
+                          style: AppTypography.font(
+                            fontSize: 12.2,
+                            color: textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          student.code,
+                          textDirection: TextDirection.ltr,
+                          style: AppTypography.font(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(
+                    'إغلاق',
+                    style: AppTypography.font(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -365,16 +582,16 @@ class StudentRedemptionQrDialog extends StatelessWidget {
 class RewardVoucherQrDialog extends StatelessWidget {
   final RewardRedemption redemption;
 
-  const RewardVoucherQrDialog({
-    super.key,
-    required this.redemption,
-  });
+  const RewardVoucherQrDialog({super.key, required this.redemption});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final dialogBg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final qrSize = (screenWidth * 0.42).clamp(130.0, 180.0);
@@ -382,161 +599,204 @@ class RewardVoucherQrDialog extends StatelessWidget {
     final boundaryKey = GlobalKey();
 
     return Dialog(
-      backgroundColor: dialogBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: ConstrainedBox(
+      child: Container(
         constraints: BoxConstraints(
           maxWidth: 390,
           maxHeight: screenHeight * 0.88,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RepaintBoundary(
-                  key: boundaryKey,
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkCard : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                        width: 1.5,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: MihrabGlass.cardFill(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: MihrabGlass.glowingBorder(context),
+            width: 1.25,
+          ),
+          boxShadow: MihrabGlass.glowShadows(context, floating: true),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RepaintBoundary(
+                key: boundaryKey,
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCard : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: primary.withValues(alpha: 0.30),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.card_giftcard_rounded,
+                          color: primary,
+                          size: 28,
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.gold.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.card_giftcard_rounded, color: AppColors.goldDark, size: 30),
+                      const SizedBox(height: 10),
+                      Text(
+                        'باركود قسيمة الجائزة للصراف',
+                        style: AppTypography.font(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'باركود قسيمة الجائزة للصراف',
-                          style: AppTypography.titleBold(context, fontSize: 17),
-                          textAlign: TextAlign.center,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'أبرز هذا الباركود لصراف المسجد المعتمد لاستلام جائزتك فوراً',
+                        style: AppTypography.font(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: textSecondary,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'أبرز هذا الباركود لصراف المسجد المعتمد لاستلام جائزتك فوراً',
-                          style: AppTypography.verveSubtitle(context),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Clean QR Frame (Always pure white backing for scanner readability)
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.06),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: QrImageView(
-                            data: redemption.redemptionCode,
-                            version: QrVersions.auto,
-                            size: qrSize,
-                            backgroundColor: Colors.white,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: primary.withValues(alpha: 0.20),
                           ),
                         ),
-                        const SizedBox(height: 14),
-
-                        // Voucher Details Box (Open Verve Style)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('الجائزة:', style: AppTypography.verveSubtitle(context)),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      redemption.rewardTitle,
-                                      textAlign: TextAlign.end,
-                                      style: AppTypography.titleBold(context, fontSize: 13.5),
+                        child: QrImageView(
+                          data: redemption.redemptionCode,
+                          version: QrVersions.auto,
+                          size: qrSize,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'الجائزة:',
+                                  style: AppTypography.font(
+                                    fontSize: 12,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    redemption.rewardTitle,
+                                    textAlign: TextAlign.end,
+                                    style: AppTypography.font(
+                                      fontSize: 13.2,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('رمز القسيمة:', style: AppTypography.verveSubtitle(context)),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    redemption.redemptionCode,
-                                    style: AppTypography.titleBold(
-                                      context,
-                                      fontSize: 15,
-                                      color: AppColors.terracottaPrimary,
-                                    ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'رمز القسيمة:',
+                                  style: AppTypography.font(
+                                    fontSize: 12,
+                                    color: textSecondary,
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('النقاط المصروفة:', style: AppTypography.verveSubtitle(context)),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${redemption.pointsSpent} نقطة',
-                                    style: AppTypography.titleBold(
-                                      context,
-                                      fontSize: 13.5,
-                                      color: AppColors.goldDark,
-                                    ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  redemption.redemptionCode,
+                                  textDirection: TextDirection.ltr,
+                                  style: AppTypography.font(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: primary,
                                   ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'النقاط المصروفة:',
+                                  style: AppTypography.font(
+                                    fontSize: 12,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${redemption.pointsSpent} نقطة',
+                                  style: AppTypography.font(
+                                    fontSize: 13.2,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.goldDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 16),
-
-                UnifiedQrActionsRow(
-                  code: redemption.redemptionCode,
-                  shareTitle: 'قسيمة استلام: ${redemption.rewardTitle}',
-                  shareBody: '🎉 قسيمة جائزة معتمدة عبر منصة محراب\nالجائزة: ${redemption.rewardTitle}\nالنقاط المخصومة: ${redemption.pointsSpent} نقطة',
-                  primaryColor: AppColors.terracottaPrimary,
-                  boundaryKey: boundaryKey,
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: isDark ? Colors.white60 : Colors.black54,
+              ),
+              const SizedBox(height: 16),
+              UnifiedQrActionsRow(
+                code: redemption.redemptionCode,
+                shareTitle: 'قسيمة استلام: ${redemption.rewardTitle}',
+                shareBody:
+                    'قسيمة جائزة معتمدة عبر منصة محراب\nالجائزة: ${redemption.rewardTitle}\nالنقاط المخصومة: ${redemption.pointsSpent} نقطة',
+                primaryColor: primary,
+                boundaryKey: boundaryKey,
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  'إغلاق',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
                   ),
-                  onPressed: () => Navigator.pop(context),
-                  child: Text('إغلاق', style: AppTypography.buttonText(color: isDark ? Colors.white60 : Colors.black54)),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -571,152 +831,171 @@ class _SectionQrCodeDialogState extends State<SectionQrCodeDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final effectiveColor = widget.primaryColor ?? theme.primaryColor;
-    final dialogBg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final effectiveColor = widget.primaryColor ?? theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final qrSize = (screenWidth * 0.44).clamp(135.0, 185.0);
 
     return Dialog(
-      backgroundColor: dialogBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: ConstrainedBox(
+      child: Container(
         constraints: BoxConstraints(
           maxWidth: 400,
           maxHeight: screenHeight * 0.88,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // RepaintBoundary for high-res sharing
-                RepaintBoundary(
-                  key: _boundaryKey,
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkCard : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: effectiveColor.withValues(alpha: 0.3),
-                        width: 1.5,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: MihrabGlass.cardFill(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: MihrabGlass.glowingBorder(context),
+            width: 1.25,
+          ),
+          boxShadow: MihrabGlass.glowShadows(context, floating: true),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RepaintBoundary(
+                key: _boundaryKey,
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCard : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: effectiveColor.withValues(alpha: 0.30),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: effectiveColor.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          widget.icon,
+                          color: effectiveColor,
+                          size: 28,
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: effectiveColor.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(widget.icon, color: effectiveColor, size: 30),
+                      const SizedBox(height: 10),
+                      Text(
+                        widget.title,
+                        style: AppTypography.font(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          widget.title,
-                          style: AppTypography.titleBold(context, fontSize: 17),
-                          textAlign: TextAlign.center,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.subtitle,
+                        style: AppTypography.font(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: textSecondary,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.subtitle,
-                          style: AppTypography.verveSubtitle(context),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Center-Branded QR Frame
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: Colors.grey.shade200),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.06),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              QrImageView(
-                                data: widget.code,
-                                version: QrVersions.auto,
-                                errorCorrectionLevel: QrErrorCorrectLevel.H,
-                                size: qrSize,
-                                backgroundColor: Colors.white,
-                                padding: const EdgeInsets.all(6),
-                              ),
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: effectiveColor, width: 2.2),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.2),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: Icon(widget.icon, color: effectiveColor, size: 22),
-                              ),
-                            ],
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: effectiveColor.withValues(alpha: 0.22),
                           ),
                         ),
-                        const SizedBox(height: 14),
-
-                        // Code Display Box
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: effectiveColor.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(AppRadius.rPill),
-                          ),
-                          child: Text(
-                            widget.code,
-                            style: AppTypography.verveNumber(context).copyWith(
-                              fontSize: 17,
-                              color: effectiveColor,
-                              letterSpacing: 2,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            QrImageView(
+                              data: widget.code,
+                              version: QrVersions.auto,
+                              errorCorrectionLevel: QrErrorCorrectLevel.H,
+                              size: qrSize,
+                              backgroundColor: Colors.white,
+                              padding: const EdgeInsets.all(6),
                             ),
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: effectiveColor,
+                                  width: 2.2,
+                                ),
+                              ),
+                              child: Icon(
+                                widget.icon,
+                                color: effectiveColor,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: effectiveColor.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(AppRadius.rPill),
+                        ),
+                        child: Text(
+                          widget.code,
+                          textDirection: TextDirection.ltr,
+                          style: AppTypography.font(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: effectiveColor,
+                            letterSpacing: 1.8,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 18),
-
-                UnifiedQrActionsRow(
-                  code: widget.code,
-                  shareTitle: widget.title,
-                  shareBody: '${widget.title}\n${widget.subtitle}',
-                  primaryColor: effectiveColor,
-                  boundaryKey: _boundaryKey,
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: isDark ? Colors.white60 : Colors.black54,
+              ),
+              const SizedBox(height: 16),
+              UnifiedQrActionsRow(
+                code: widget.code,
+                shareTitle: widget.title,
+                shareBody: '${widget.title}\n${widget.subtitle}',
+                primaryColor: effectiveColor,
+                boundaryKey: _boundaryKey,
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  'إغلاق',
+                  style: AppTypography.font(
+                    fontSize: 13.2,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
                   ),
-                  onPressed: () => Navigator.pop(context),
-                  child: Text('إغلاق', style: AppTypography.buttonText(color: isDark ? Colors.white60 : Colors.black54)),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -750,11 +1029,15 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
   bool _isCapturing = false;
 
   void _copy(BuildContext context) {
-    final effectiveColor = widget.primaryColor ?? Theme.of(context).primaryColor;
+    final effectiveColor =
+        widget.primaryColor ?? Theme.of(context).colorScheme.primary;
     Clipboard.setData(ClipboardData(text: widget.code));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم نسخ الرمز بنجاح: ${widget.code}', style: AppTypography.buttonText()),
+        content: Text(
+          'تم نسخ الرمز بنجاح: ${widget.code}',
+          style: AppTypography.buttonText(),
+        ),
         backgroundColor: effectiveColor,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
@@ -763,30 +1046,35 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
   }
 
   Future<void> _share() async {
-    final effectiveColor = widget.primaryColor ?? Theme.of(context).primaryColor;
-    final fullText = '${widget.shareBody}\n\n🔑 رمز الكود المباشر: ${widget.code}\n(يمكن مسح رمز الـ QR أو إدخال الكود أعلاه مباشرة في المنصة)';
+    final effectiveColor =
+        widget.primaryColor ?? Theme.of(context).colorScheme.primary;
+    final fullText =
+        '${widget.shareBody}\n\nرمز الكود المباشر: ${widget.code}\n(يمكن مسح رمز الـ QR أو إدخال الكود أعلاه مباشرة في المنصة)';
 
-    // 1. Copy full text with code immediately to clipboard
     await Clipboard.setData(ClipboardData(text: fullText));
 
     if (widget.boundaryKey != null) {
       setState(() => _isCapturing = true);
       try {
         await Future.delayed(const Duration(milliseconds: 60));
-        RenderRepaintBoundary? boundary = widget.boundaryKey!.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+        RenderRepaintBoundary? boundary = widget.boundaryKey!.currentContext
+            ?.findRenderObject() as RenderRepaintBoundary?;
         if (boundary == null) {
           await Future.delayed(const Duration(milliseconds: 60));
-          boundary = widget.boundaryKey!.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+          boundary = widget.boundaryKey!.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
         }
         if (boundary != null) {
           if (boundary.debugNeedsPaint) {
             await Future.delayed(const Duration(milliseconds: 60));
           }
           final image = await boundary.toImage(pixelRatio: 3.0);
-          final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+          final byteData = await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
           if (byteData != null) {
-            final safeCode = widget.code.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-            // المتصفح (نسخة الآيفون) لا يكتب ملفات: نشارك الصورة من الذاكرة مباشرة
+            final safeCode =
+                widget.code.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
             if (kIsWeb) {
               await Share.shareXFiles(
                 [
@@ -811,7 +1099,8 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
 
             final sep = Platform.isWindows ? '\\' : '/';
             final timestamp = DateTime.now().millisecondsSinceEpoch;
-            var fullPath = '${targetDir.path}$sep' 'qr_card_${safeCode}_$timestamp.png';
+            var fullPath =
+                '${targetDir.path}$sep' 'qr_card_${safeCode}_$timestamp.png';
             if (Platform.isWindows) {
               fullPath = fullPath.replaceAll('/', '\\');
             }
@@ -819,7 +1108,9 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
             final file = File(fullPath);
             await file.writeAsBytes(byteData.buffer.asUint8List());
 
-            final sharePath = Platform.isWindows ? file.path.replaceAll('/', '\\') : file.path;
+            final sharePath = Platform.isWindows
+                ? file.path.replaceAll('/', '\\')
+                : file.path;
             await Share.shareXFiles(
               [
                 XFile(
@@ -834,7 +1125,10 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('تم نسخ نص الرمز وحفظ بطاقة الـ QR بنجاح: $sharePath', style: AppTypography.buttonText()),
+                  content: Text(
+                    'تم نسخ نص الرمز وحفظ بطاقة الـ QR بنجاح: $sharePath',
+                    style: AppTypography.buttonText(),
+                  ),
                   backgroundColor: effectiveColor,
                   behavior: SnackBarBehavior.floating,
                   duration: const Duration(seconds: 4),
@@ -855,7 +1149,7 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('تم نسخ نص الرمز وكود الدخول إلى الحافظة بنجاح ✨'),
+          content: const Text('تم نسخ نص الرمز وكود الدخول إلى الحافظة بنجاح'),
           backgroundColor: effectiveColor,
           behavior: SnackBarBehavior.floating,
         ),
@@ -864,27 +1158,32 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
   }
 
   void _saveOrPrint(BuildContext context) async {
-    final effectiveColor = widget.primaryColor ?? Theme.of(context).primaryColor;
+    final effectiveColor =
+        widget.primaryColor ?? Theme.of(context).colorScheme.primary;
     if (widget.onPrint != null) {
       widget.onPrint!();
     } else {
       if (widget.boundaryKey != null) {
         try {
           await Future.delayed(const Duration(milliseconds: 60));
-          RenderRepaintBoundary? boundary = widget.boundaryKey!.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+          RenderRepaintBoundary? boundary = widget.boundaryKey!.currentContext
+              ?.findRenderObject() as RenderRepaintBoundary?;
           if (boundary == null) {
             await Future.delayed(const Duration(milliseconds: 60));
-            boundary = widget.boundaryKey!.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+            boundary = widget.boundaryKey!.currentContext?.findRenderObject()
+                as RenderRepaintBoundary?;
           }
           if (boundary != null) {
             if (boundary.debugNeedsPaint) {
               await Future.delayed(const Duration(milliseconds: 60));
             }
             final image = await boundary.toImage(pixelRatio: 3.0);
-            final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+            final byteData = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
             if (byteData != null) {
-              final safeCode = widget.code.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-              // المتصفح (نسخة الآيفون): «حفظ الصورة» من نافذة المشاركة بدل الكتابة على القرص
+              final safeCode =
+                  widget.code.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
               if (kIsWeb) {
                 await Share.shareXFiles([
                   XFile.fromData(
@@ -898,7 +1197,9 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
 
               Directory? targetDir;
               try {
-                if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+                if (Platform.isWindows ||
+                    Platform.isMacOS ||
+                    Platform.isLinux) {
                   targetDir = await getDownloadsDirectory();
                 }
               } catch (_) {}
@@ -906,7 +1207,8 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
 
               final sep = Platform.isWindows ? '\\' : '/';
               final timestamp = DateTime.now().millisecondsSinceEpoch;
-              var fullPath = '${targetDir.path}$sep' 'qr_card_${safeCode}_print_$timestamp.png';
+              var fullPath = '${targetDir.path}$sep'
+                  'qr_card_${safeCode}_print_$timestamp.png';
               if (Platform.isWindows) {
                 fullPath = fullPath.replaceAll('/', '\\');
               }
@@ -917,7 +1219,10 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('تم حفظ صورة الرمز للطباعة بجودة عالية في التنزيلات: $fullPath', style: AppTypography.buttonText()),
+                    content: Text(
+                      'تم حفظ صورة الرمز للطباعة بجودة عالية في التنزيلات: $fullPath',
+                      style: AppTypography.buttonText(),
+                    ),
                     backgroundColor: effectiveColor,
                     behavior: SnackBarBehavior.floating,
                     duration: const Duration(seconds: 4),
@@ -935,7 +1240,10 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تم تجهيز البطاقة والكود للطباعة أو الحفظ: ${widget.code}', style: AppTypography.buttonText()),
+            content: Text(
+              'تم تجهيز البطاقة والكود للطباعة أو الحفظ: ${widget.code}',
+              style: AppTypography.buttonText(),
+            ),
             backgroundColor: effectiveColor,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 3),
@@ -947,54 +1255,28 @@ class _UnifiedQrActionsRowState extends State<UnifiedQrActionsRow> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final effectiveColor = widget.primaryColor ?? Theme.of(context).primaryColor;
-
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       alignment: WrapAlignment.center,
       children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: effectiveColor,
-            side: BorderSide(color: effectiveColor.withValues(alpha: 0.4)),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            shape: const StadiumBorder(),
-          ),
-          onPressed: () => _copy(context),
-          icon: const Icon(Icons.copy_rounded, size: 15),
-          label: Text('نسخ', style: AppTypography.buttonText(color: effectiveColor)),
+        AdminHeaderActionPill(
+          label: 'نسخ',
+          icon: Icons.copy_rounded,
+          onTap: () => _copy(context),
         ),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: effectiveColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            shape: const StadiumBorder(),
-            elevation: 0,
-          ),
-          onPressed: _isCapturing ? null : _share,
-          icon: _isCapturing
-              ? const SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Icon(Icons.share_rounded, size: 15),
-          label: Text('مشاركة', style: AppTypography.buttonText()),
+        AdminHeaderActionPill(
+          label: _isCapturing ? 'جارٍ التجهيز...' : 'مشاركة',
+          icon: Icons.share_rounded,
+          filled: true,
+          onTap: _isCapturing ? () {} : _share,
         ),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: isDark ? Colors.white70 : AppColors.lightTextPrimary,
-            side: BorderSide(color: isDark ? Colors.white24 : Colors.black26),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            shape: const StadiumBorder(),
+        if (widget.onPrint != null)
+          AdminHeaderActionPill(
+            label: 'طباعة',
+            icon: Icons.print_rounded,
+            onTap: () => _saveOrPrint(context),
           ),
-          onPressed: () => _saveOrPrint(context),
-          icon: const Icon(Icons.print_rounded, size: 15),
-          label: Text('طباعة', style: AppTypography.buttonText(color: isDark ? Colors.white70 : AppColors.lightTextPrimary)),
-        ),
       ],
     );
   }

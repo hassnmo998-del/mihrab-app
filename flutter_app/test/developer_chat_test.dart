@@ -75,15 +75,17 @@ void main() {
     await expectLater(DeveloperChatService.loadThread(), throwsA(isA<DevChatException>().having((e) => e.error, 'error', DevChatError.unavailable)));
   });
 
-  test('ردّ جديد يرفع وميض زر «؟»، وقراءة المحادثة تطفئه وتحفظ آخر ردّ قرأه', () async {
+  test('ردّ جديد يرفع عدّاد الردود دون وميض زر «؟»، وقراءة المحادثة تطفئه وتحفظ آخر ردّ قرأه', () async {
     HelpState.instance.resetForTest(loaded: true, opened: true);
     await DeveloperChatService.refreshUnread();
     expect(HelpState.instance.unreadReply, isTrue);
-    expect(HelpState.instance.shouldPulse, isTrue);
+    expect(HelpState.instance.unreadReplyCount, 1);
+    expect(HelpState.instance.shouldPulse, isFalse);
 
     final t = await DeveloperChatService.loadThread();
     await DeveloperChatService.markRead(t);
     expect(HelpState.instance.unreadReply, isFalse);
+    expect(HelpState.instance.unreadReplyCount, 0);
     expect((await SharedPreferences.getInstance()).getInt(DeveloperChatService.seenKey), 2);
     // وبعد القراءة يسأل الخادم عمّا بعد ٢ فقط
     await DeveloperChatService.refreshUnread();

@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/data_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
+/// قسم «التواصل» للطالب وولي الأمر:
+/// - شاشة محادثة كاملة ومريحة مع مبدّل زجاجي بين «مشرف الحلقة» و«إدارة المسجد».
 class StudentContactTab extends StatefulWidget {
   final Student student;
   final Sheikh sheikh;
   final Halaqa halaqa;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const StudentContactTab({
     super.key,
@@ -18,6 +24,8 @@ class StudentContactTab extends StatefulWidget {
     required this.sheikh,
     required this.halaqa,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -27,7 +35,7 @@ class StudentContactTab extends StatefulWidget {
 class _StudentContactTabState extends State<StudentContactTab> {
   final TextEditingController _msgController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  String _targetChat = 'sheikh'; // 'sheikh' or 'admin'
+  String _targetChat = 'sheikh'; // 'sheikh' أو 'admin'
 
   @override
   void dispose() {
@@ -40,7 +48,7 @@ class _StudentContactTabState extends State<StudentContactTab> {
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOut,
       );
     }
@@ -55,7 +63,9 @@ class _StudentContactTabState extends State<StudentContactTab> {
 
     data.sendMessage(
       studentId: widget.student.id,
-      halaqaId: widget.student.halaqaId.isNotEmpty ? widget.student.halaqaId : widget.halaqa.id,
+      halaqaId: widget.student.halaqaId.isNotEmpty
+          ? widget.student.halaqaId
+          : widget.halaqa.id,
       senderType: 'parent',
       senderName: 'ولي أمر ${widget.student.fullName}',
       content: text,
@@ -69,184 +79,134 @@ class _StudentContactTabState extends State<StudentContactTab> {
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final allMessages = data.getStudentMessages(widget.student.id);
+    final theme = Theme.of(context);
+    final isDarkTheme = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary =
+        isDarkTheme ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = isDarkTheme
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
 
-    // فلترة الرسائل حسب الوجهة المحددة
+    final allMessages = data.getStudentMessages(widget.student.id);
     final messages = allMessages.where((m) {
       if (_targetChat == 'admin') {
         return m.messageType == 'admin_chat' || m.senderType == 'mosque_admin';
       } else {
         return m.messageType != 'admin_chat' && m.senderType != 'mosque_admin';
       }
-    }).toList();
+    }).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-    messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDarkTheme ? Colors.white12 : Colors.black12;
+    final isAdmin = _targetChat == 'admin';
+    final recipientSubtitle = isAdmin
+        ? 'إدارة المسجد'
+        : '${widget.sheikh.fullName} • ${widget.halaqa.name}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Target Selector Buttons (مشرفو الحلقة / إدارة المسجد)
+        // ترويسة التدرج العلوي + مبدّل الوجهة الزجاجي
         Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: isDarkTheme ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
+          decoration: MihrabGlass.pageTopGradient(context),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(() => _targetChat = 'sheikh'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _targetChat == 'sheikh'
-                          ? AppColors.terracottaPrimary
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+              Row(
+                children: [
+                  if (widget.onBack != null) ...[
+                    AdminHeaderIconPill(
+                      key: const ValueKey('studentContactBackButton'),
+                      tooltip: 'رجوع',
+                      icon: Icons.arrow_back_rounded,
+                      onTap: widget.onBack!,
                     ),
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.school_outlined,
-                          size: 15,
-                          color: _targetChat == 'sheikh'
-                              ? Colors.white
-                              : (isDarkTheme ? Colors.white70 : Colors.black87),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'مشرفو الحلقة',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                            color: _targetChat == 'sheikh'
-                                ? Colors.white
-                                : (isDarkTheme ? Colors.white70 : Colors.black87),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(() => _targetChat = 'admin'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _targetChat == 'admin'
-                          ? AppColors.terracottaPrimary
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.account_balance_outlined,
-                          size: 15,
-                          color: _targetChat == 'admin'
-                              ? Colors.white
-                              : (isDarkTheme ? Colors.white70 : Colors.black87),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'إدارة المسجد',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                            color: _targetChat == 'admin'
-                                ? Colors.white
-                                : (isDarkTheme ? Colors.white70 : Colors.black87),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        // Active Chat Header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: isDarkTheme ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.15),
-                child: Icon(
-                  _targetChat == 'admin' ? Icons.account_balance_outlined : Icons.school_outlined,
-                  color: AppColors.terracottaPrimary,
-                  size: 16,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _targetChat == 'admin'
-                          ? 'إدارة المسجد العامة'
-                          : 'فضيلة المحفظ ${widget.sheikh.fullName}',
-                      style: AppTypography.titleBold(context, fontSize: 13),
-                    ),
-                    Text(
-                      _targetChat == 'admin'
-                          ? 'محادثة خاصة للشؤون الإدارية والتنظيمية'
-                          : 'محادثة مباشرة • ${widget.halaqa.name}',
-                      style: AppTypography.verveSubtitle(context).copyWith(fontSize: 11),
-                    ),
+                    const SizedBox(width: 10),
                   ],
-                ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'التواصل',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.font(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            height: 1.2,
+                            color: textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          recipientSubtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.font(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              const UnifiedBadge(
-                label: 'متصل / مباشر',
-                backgroundColor: Color(0xFFDCFCE7),
-                textColor: Color(0xFF166534),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ChatTargetPill(
+                      key: const ValueKey('studentChatTargetSheikh'),
+                      label: 'مشرف الحلقة',
+                      icon: Icons.school_outlined,
+                      selected: !isAdmin,
+                      isDark: isDarkTheme,
+                      onTap: () => setState(() => _targetChat = 'sheikh'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ChatTargetPill(
+                      key: const ValueKey('studentChatTargetAdmin'),
+                      label: 'إدارة المسجد',
+                      icon: Icons.account_balance_outlined,
+                      selected: isAdmin,
+                      isDark: isDarkTheme,
+                      onTap: () => setState(() => _targetChat = 'admin'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 4),
-        Divider(height: 1, thickness: 0.8, color: dividerColor),
-        const SizedBox(height: 4),
 
-        // Message Thread
+        // سجل الرسائل
         Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => data.syncWithSupabase(),
-            child: messages.isEmpty
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: RefreshIndicator(
+                onRefresh: () => data.syncWithSupabase(),
+                child: messages.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+                      Center(
                         child: Text(
-                          _targetChat == 'admin'
-                              ? 'لا توجد رسائل مع إدارة المسجد حالياً. اكتب استفسارك للإدارة هنا.'
-                              : 'لا توجد رسائل سابقة مع مشرفي الحلقة. اكتب استفسارك للشيخ هنا.',
-                          style: AppTypography.verveSubtitle(context),
+                          isAdmin
+                              ? 'لا توجد رسائل مع إدارة المسجد بعد'
+                              : 'لا توجد رسائل مع مشرف الحلقة بعد',
                           textAlign: TextAlign.center,
+                          style: AppTypography.font(
+                            fontSize: 13.5,
+                            color: textSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -254,125 +214,201 @@ class _StudentContactTabState extends State<StudentContactTab> {
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     controller: _scrollController,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     itemCount: messages.length,
                     itemBuilder: (context, idx) {
-              final msg = messages[idx];
-              final isMe = msg.senderType == 'parent';
-              final maxBubbleWidth = (MediaQuery.of(context).size.width * 0.75).clamp(200.0, 360.0);
+                      final msg = messages[idx];
+                      final isMe = msg.senderType == 'parent';
 
-              return Align(
-                alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-                  decoration: BoxDecoration(
-                    color: isMe
-                        ? AppColors.terracottaPrimary
-                        : (isDarkTheme ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(16),
-                      topRight: const Radius.circular(16),
-                      bottomLeft: Radius.circular(isMe ? 16 : 4),
-                      bottomRight: Radius.circular(isMe ? 4 : 16),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!isMe)
-                        Text(
-                          msg.senderName,
-                          style: AppTypography.titleBold(
-                            context,
-                            fontSize: 11,
-                            color: AppColors.terracottaPrimary,
+                      return Align(
+                        alignment: isMe
+                            ? AlignmentDirectional.centerStart
+                            : AlignmentDirectional.centerEnd,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          constraints: const BoxConstraints(maxWidth: 300),
+                          decoration: BoxDecoration(
+                            color: isMe
+                                ? primary
+                                : MihrabGlass.cardFill(context),
+                            borderRadius: BorderRadius.only(
+                              topLeft: const Radius.circular(18),
+                              topRight: const Radius.circular(18),
+                              bottomLeft: Radius.circular(isMe ? 18 : 5),
+                              bottomRight: Radius.circular(isMe ? 5 : 18),
+                            ),
+                            border: isMe
+                                ? null
+                                : Border.all(
+                                    color: primary.withValues(
+                                      alpha: isDarkTheme ? 0.28 : 0.16,
+                                    ),
+                                  ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (!isMe) ...[
+                                Text(
+                                  msg.senderName,
+                                  style: AppTypography.font(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 11.2,
+                                    color: primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                              Text(
+                                msg.content,
+                                style: AppTypography.font(
+                                  fontSize: 13.5,
+                                  height: 1.45,
+                                  color: isMe ? Colors.white : textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Align(
+                                alignment: AlignmentDirectional.bottomEnd,
+                                child: Text(
+                                  DateFormat('hh:mm a').format(msg.createdAt),
+                                  style: AppTypography.font(
+                                    fontSize: 10.2,
+                                    color: isMe
+                                        ? Colors.white.withValues(alpha: 0.78)
+                                        : textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      if (!isMe) const SizedBox(height: 3),
-                      Text(
-                        msg.content,
-                        style: AppTypography.bodyRegular(
-                          context,
-                          color: isMe ? Colors.white : (isDarkTheme ? Colors.white : AppColors.obsidianEspresso),
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.bottomLeft,
-                        child: Text(
-                          DateFormat('hh:mm a').format(msg.createdAt),
-                          style: AppTypography.bodyRegular(
-                            context,
-                            fontSize: 10,
-                            color: isMe ? Colors.white70 : Colors.grey,
-                          ),
-                        ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-              );
-            },
+              ),
+            ),
           ),
         ),
-      ),
-        const SizedBox(height: 4),
-        Divider(height: 1, thickness: 0.8, color: dividerColor),
-        const SizedBox(height: 4),
 
-        // Compose Bar
+        // شريط الإرسال الزجاجي السفلي
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
+          padding: EdgeInsets.fromLTRB(
+            14,
+            6,
+            14,
+            widget.bottomPadding > 20 ? widget.bottomPadding - 4 : 14,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: Row(
             children: [
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: isDarkTheme ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: dividerColor),
+                child: TextField(
+                  key: const ValueKey('studentChatInputField'),
+                  controller: _msgController,
+                  style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                  decoration: adminInputDecoration(
+                    context,
+                    label: isAdmin
+                        ? 'اكتب رسالة لإدارة المسجد...'
+                        : 'اكتب رسالة لمشرف الحلقة...',
                   ),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _msgController,
-                          style: AppTypography.bodyRegular(context, fontSize: 13),
-                          decoration: InputDecoration(
-                            hintText: _targetChat == 'admin'
-                                ? 'اكتب رسالة لإدارة المسجد...'
-                                : 'اكتب رسالة لمشرف الحلقة...',
-                            hintStyle: AppTypography.verveSubtitle(context),
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                          ),
-                          onSubmitted: (_) => _sendMessage(),
-                        ),
-                      ),
-                    ],
-                  ),
+                  onSubmitted: (_) => _sendMessage(),
                 ),
               ),
               const SizedBox(width: 8),
-              GestureDetector(
-                onTap: _sendMessage,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.terracottaPrimary,
-                    shape: BoxShape.circle,
+              Material(
+                color: primary,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  key: const ValueKey('studentChatSendButton'),
+                  tooltip: 'إرسال',
+                  color: Colors.white,
+                  icon: const Icon(Icons.send_rounded, size: 19),
+                  onPressed: _sendMessage,
+                ),
+              ),
+            ],
+          ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChatTargetPill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _ChatTargetPill({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 170),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: MihrabGlass.cardFill(context, highlighted: selected),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: MihrabGlass.glowingBorder(context, highlighted: selected),
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? primary : textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 12.6,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected
+                        ? (isDark ? Colors.white : primary)
+                        : textSecondary,
                   ),
-                  child: const Icon(Icons.send_rounded, size: 18, color: Colors.white),
                 ),
               ),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

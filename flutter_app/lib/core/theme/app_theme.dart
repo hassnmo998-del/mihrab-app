@@ -94,7 +94,6 @@ class AppTheme {
     String? fontFamily,
   }) {
     AppColors.currentPaletteId = paletteId;
-    AppColors.isDarkMode = isDark;
     final palette = AppColors.getPaletteById(paletteId);
     if (fontFamily != null) {
       AppTypography.currentFontFamily = fontFamily;

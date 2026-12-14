@@ -1,24 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../presentation/widgets/widgets.dart';
 import '../../../services/data_service.dart';
 import '../../../services/initiative_schedule.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// تبويب «سجل الحضور والالتزام» في شاشة الطالب/ولي الأمر:
-/// - يعرض الدوام العادي للحلقة منفصلاً تماماً عن المبادرات.
-/// - عند وجود مبادرات مشمول بها الطالب، تظهر فلترة واضحة لاختيار «الدوام العادي»
-///   أو أي مبادرة لمتابعة حضورها وحدها.
-/// - يُظهر صراحةً «لم يرصد» للأيام المجدولة التي لم يُرصد فيها حضور أو غياب بعد.
+/// قسم «الحضور والالتزام» للطالب وولي الأمر:
+/// - يفصل الدوام العادي للحلقة عن المبادرات بفلترة زجاجية أنيقة.
+/// - يعرض ملخص الالتزام بأربعة مؤشرات هادئة (حاضر / متأخر / غائب / لم يرصد) بلا إيموجيات.
+/// - يعرض سجل الجلسات في بطاقات زجاجية نظيفة بلا ترقيم متسلسل.
 class StudentAttendanceTab extends StatefulWidget {
   final Student student;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const StudentAttendanceTab({
     super.key,
     required this.student,
     required this.isDark,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -26,7 +31,7 @@ class StudentAttendanceTab extends StatefulWidget {
 }
 
 class _StudentAttendanceTabState extends State<StudentAttendanceTab> {
-  String _selectedSource = 'regular'; // 'regular' أو معرّف المبادرة
+  String _selectedSource = 'regular';
 
   @override
   void didUpdateWidget(covariant StudentAttendanceTab oldWidget) {
@@ -36,11 +41,87 @@ class _StudentAttendanceTabState extends State<StudentAttendanceTab> {
     }
   }
 
+  Future<void> _openSourcePicker(
+    BuildContext context,
+    List<Initiative> initiatives,
+  ) async {
+    final picked = await showMihrabGlassSheet<String>(
+      context: context,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+        final textSecondary = isDark
+            ? AppColors.darkTextSecondary
+            : AppColors.lightTextSecondary;
+
+        return MihrabGlassSheetContainer(
+          title: 'عرض سجل الحضور',
+          icon: Icons.tune_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SourceOptionTile(
+                title: 'الدوام العادي (الحلقة القرآنية)',
+                icon: Icons.calendar_month_outlined,
+                selected: _selectedSource == 'regular',
+                primary: primary,
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                isDark: isDark,
+                onTap: () => Navigator.of(sheetCtx).pop('regular'),
+              ),
+              for (final init in initiatives) ...[
+                const SizedBox(height: 8),
+                _SourceOptionTile(
+                  title: init.isActive ? init.name : '${init.name} (منتهية)',
+                  subtitle:
+                      '${InitiativeSchedule.formatTiming(init)} • ${init.formattedDays}',
+                  icon: Icons.flag_outlined,
+                  selected: _selectedSource == init.id,
+                  primary: primary,
+                  textPrimary: textPrimary,
+                  textSecondary: textSecondary,
+                  isDark: isDark,
+                  onTap: () => Navigator.of(sheetCtx).pop(init.id),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+
+    if (picked != null && mounted) {
+      setState(() => _selectedSource = picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDarkTheme ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDarkTheme = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary =
+        isDarkTheme ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = isDarkTheme
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
+    final hairline = primary.withValues(alpha: isDarkTheme ? 0.20 : 0.13);
+
+    final presentColor = isDarkTheme
+        ? const Color(0xFF5EB892)
+        : const Color(0xFF2D8561);
+    final lateColor = isDarkTheme
+        ? const Color(0xFFD8AE62)
+        : const Color(0xFFA6782A);
+    final absentColor = isDarkTheme
+        ? const Color(0xFFD97E7E)
+        : const Color(0xFFB54E4E);
+    final neutralColor = textSecondary;
 
     final initiatives = data.getInitiativesForStudent(widget.student);
     if (_selectedSource != 'regular' &&
@@ -73,319 +154,507 @@ class _StudentAttendanceTabState extends State<StudentAttendanceTab> {
       final list = (summary['timeline'] as List<AttendanceRecord>?) ??
           (summary['records'] as List<AttendanceRecord>);
       timelineEntries = [
-        for (final r in list) (date: r.sessionDate, status: r.status, notes: r.notes),
+        for (final r in list)
+          (date: r.sessionDate, status: r.status, notes: r.notes),
       ];
     } else {
       final list = (summary['timeline'] as List<InitiativeAttendanceRecord>?) ??
           (summary['records'] as List<InitiativeAttendanceRecord>);
       timelineEntries = [
-        for (final r in list) (date: r.sessionDate, status: r.status, notes: r.notes),
+        for (final r in list)
+          (date: r.sessionDate, status: r.status, notes: r.notes),
       ];
     }
 
-    final headerTitle = selectedInitiative == null
-        ? 'سجل الالتزام والحضور بالحلقة'
-        : 'سجل حضور مبادرة: ${selectedInitiative.name}';
-
-    final headerSubtitle = selectedInitiative == null
-        ? 'متابعة دورية وتفصيلية لحضور الطالب في جلسات الحلقة (الدوام العادي).'
-        : '${InitiativeSchedule.formatTiming(selectedInitiative)} • ${selectedInitiative.formattedDays} • ${InitiativeSchedule.formatPeriod(selectedInitiative)}';
+    final sourceTitle = selectedInitiative == null
+        ? 'الدوام العادي'
+        : selectedInitiative.name;
 
     final topBadgeLabel = selectedInitiative == null
-        ? (total > 0 ? '$rate% نسبة الالتزام' : 'لم يُرصد بعد')
+        ? (total > 0 ? '$rate% التزام' : 'لم يُرصد بعد')
         : (late > 0 ? '$present حضور • $late متأخر' : '$present حضور');
 
-    return RefreshIndicator(
-      onRefresh: () => data.syncWithSupabase(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // فلتر التبديل بين الدوام العادي والمبادرات (يظهر عند وجود مبادرات)
-            if (initiatives.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  key: ValueKey('std_att_src_${widget.student.id}_$_selectedSource'),
-                  initialValue: _selectedSource,
-                  decoration: InputDecoration(
-                    labelText: 'عرض سجل الحضور حسب',
-                    prefixIcon: Icon(
-                      _selectedSource == 'regular'
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdminSectionHeader(
+          title: 'الحضور والالتزام',
+          onBack: widget.onBack,
+          bottomRow: initiatives.isNotEmpty
+              ? Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    AdminHeaderActionPill(
+                      key: const ValueKey('studentAttendanceFilterPill'),
+                      label: sourceTitle,
+                      icon: selectedInitiative == null
                           ? Icons.calendar_month_outlined
-                          : Icons.flag_rounded,
-                      size: 20,
-                      color: AppColors.terracottaPrimary,
+                          : Icons.flag_outlined,
+                      filled: selectedInitiative != null,
+                      showActiveDot: selectedInitiative != null,
+                      onTap: () => _openSourcePicker(context, initiatives),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'regular',
-                      child: Text(
-                        'الدوام العادي (الحلقة القرآنية)',
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.titleBold(context, fontSize: 13.5),
-                      ),
-                    ),
-                    ...initiatives.map((init) {
-                      final suffix = init.isActive ? '' : ' (منتهية)';
-                      return DropdownMenuItem(
-                        value: init.id,
-                        child: Text(
-                          'مبادرة: ${init.name}$suffix',
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.bodyRegular(context, fontSize: 13.5),
-                        ),
-                      );
-                    }),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedSource = v);
-                  },
-                ),
+                )
+              : null,
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => data.syncWithSupabase(),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                6,
+                16,
+                widget.bottomPadding + 20,
               ),
-              const SizedBox(height: 10),
-            ],
-
-            // Header Row
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    headerTitle,
-                    style: AppTypography.verveHeaderTitle(context),
-                  ),
-                  UnifiedBadge(
-                    label: topBadgeLabel,
-                    backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                    textColor: AppColors.terracottaPrimary,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                headerSubtitle,
-                style: AppTypography.verveSubtitle(context),
-              ),
-            ),
-            if (isScheduledToday && todayStatus == 'unrecorded') ...[
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: UnifiedBadge(
-                    label: 'حالة اليوم: لم يرصد بعد',
-                    backgroundColor: isDarkTheme
-                        ? Colors.white10
-                        : const Color(0xFFF1F5F9),
-                    textColor: isDarkTheme
-                        ? Colors.white70
-                        : AppColors.obsidianEspresso,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-
-            // Verve Open Metrics Row (حاضر / متأخر / غائب / لم يرصد)
-            Divider(height: 1, thickness: 0.8, color: dividerColor),
-            IntrinsicHeight(
-              child: Row(
-                children: [
-                  _metricCell(
-                    context,
-                    value: '$present',
-                    label: 'حاضر ✅',
-                    color: Colors.green.shade700,
-                  ),
-                  VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-                  _metricCell(
-                    context,
-                    value: '$late',
-                    label: 'متأخر ⏳',
-                    color: AppColors.goldDark,
-                  ),
-                  VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-                  _metricCell(
-                    context,
-                    value: '$absent',
-                    label: 'غائب ❌',
-                    color: Colors.redAccent,
-                  ),
-                  VerticalDivider(width: 1, thickness: 0.8, color: dividerColor),
-                  _metricCell(
-                    context,
-                    value: '$unrecorded',
-                    label: 'لم يرصد ⚪',
-                    color: isDarkTheme ? Colors.white70 : Colors.blueGrey.shade700,
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, thickness: 0.8, color: dividerColor),
-            const SizedBox(height: 24),
-
-            // Detailed Attendance History Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    selectedInitiative == null
-                        ? 'سجل الجلسات السابقة'
-                        : 'سجل أيام المبادرة',
-                    style: AppTypography.verveHeaderTitle(context),
-                  ),
-                  Text(
-                    '$total مرصود${unrecorded > 0 ? " • $unrecorded لم يرصد" : ""}',
-                    style: AppTypography.bodyRegular(context, fontSize: 12.5),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Open Attendance Timeline
-            if (timelineEntries.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    selectedInitiative == null
-                        ? 'لا يوجد سجل حضور مسجل للطالب حتى الآن'
-                        : 'لم يُرصد حضور للطالب في هذه المبادرة حتى الآن',
-                    style: AppTypography.verveSubtitle(context),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: timelineEntries.length,
-                separatorBuilder: (_, __) =>
-                    Divider(height: 1, thickness: 0.8, color: dividerColor),
-                itemBuilder: (ctx, idx) {
-                  final rec = timelineEntries[idx];
-                  final serialNumber = (idx + 1).toString().padLeft(2, '0');
-
-                  String statusText = 'حاضر ✅';
-                  Color statusBg = Colors.green.withValues(alpha: 0.1);
-                  Color statusColor = Colors.green.shade800;
-
-                  if (rec.status == 'late') {
-                    statusText = 'متأخر ⏳';
-                    statusBg = AppColors.gold.withValues(alpha: 0.15);
-                    statusColor = AppColors.goldDark;
-                  } else if (rec.status == 'absent') {
-                    statusText = 'غائب ❌';
-                    statusBg = Colors.redAccent.withValues(alpha: 0.1);
-                    statusColor = Colors.redAccent;
-                  } else if (rec.status == 'excused') {
-                    statusText = 'غياب بعذر';
-                    statusBg = Colors.blueGrey.withValues(alpha: 0.12);
-                    statusColor = Colors.blueGrey.shade700;
-                  } else if (rec.status == 'unrecorded') {
-                    statusText = 'لم يرصد ⚪';
-                    statusBg = isDarkTheme ? Colors.white10 : const Color(0xFFF1F5F9);
-                    statusColor = isDarkTheme ? Colors.white70 : Colors.blueGrey.shade700;
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  // بطاقة ملخص الحضور
+                  AdminCalmCard(
+                    borderRadius: 18,
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          width: 44,
-                          child: Text(
-                            serialNumber,
-                            style: AppTypography.verveNumber(context),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'تاريخ: ${rec.date}',
-                                style: AppTypography.verveTitle(context),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    sourceTitle,
+                                    style: AppTypography.font(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                  if (selectedInitiative != null) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${InitiativeSchedule.formatTiming(selectedInitiative)} • ${selectedInitiative.formattedDays}',
+                                      style: AppTypography.font(
+                                        fontSize: 11.8,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (rec.notes != null && rec.notes!.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  rec.notes!,
-                                  style: AppTypography.verveSubtitle(context),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primary.withValues(
+                                  alpha: isDarkTheme ? 0.18 : 0.11,
                                 ),
-                              ],
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                topBadgeLabel,
+                                style: AppTypography.font(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (isScheduledToday && todayStatus == 'unrecorded') ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDarkTheme
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'اليوم: لم يرصد بعد',
+                                style: AppTypography.font(
+                                  fontSize: 11.4,
+                                  fontWeight: FontWeight.w700,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Divider(height: 1, thickness: 0.9, color: hairline),
+                        const SizedBox(height: 10),
+                        IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              _MetricCell(
+                                value: '$present',
+                                label: 'حاضر',
+                                color: presentColor,
+                                textSecondary: textSecondary,
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 0.9,
+                                color: hairline,
+                              ),
+                              _MetricCell(
+                                value: '$late',
+                                label: 'متأخر',
+                                color: lateColor,
+                                textSecondary: textSecondary,
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 0.9,
+                                color: hairline,
+                              ),
+                              _MetricCell(
+                                value: '$absent',
+                                label: 'غائب',
+                                color: absentColor,
+                                textSecondary: textSecondary,
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 0.9,
+                                color: hairline,
+                              ),
+                              _MetricCell(
+                                value: '$unrecorded',
+                                label: 'لم يرصد',
+                                color: neutralColor,
+                                textSecondary: textSecondary,
+                              ),
                             ],
                           ),
                         ),
-                        UnifiedBadge(
-                          label: statusText,
-                          backgroundColor: statusBg,
-                          textColor: statusColor,
-                        ),
                       ],
                     ),
-                  );
-                },
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // عنوان سجل الجلسات
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        selectedInitiative == null
+                            ? 'سجل الجلسات'
+                            : 'سجل أيام المبادرة',
+                        style: AppTypography.font(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '$total مرصود${unrecorded > 0 ? " • $unrecorded لم يرصد" : ""}',
+                        style: AppTypography.font(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  if (timelineEntries.isEmpty)
+                    AdminCalmCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 26,
+                      ),
+                      child: Center(
+                        child: Text(
+                          selectedInitiative == null
+                              ? 'لا يوجد سجل حضور مسجل حتى الآن'
+                              : 'لم يُرصد حضور في هذه المبادرة حتى الآن',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.font(
+                            fontSize: 13.2,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    MihrabResponsiveGrid(
+                      maxColumns: 2,
+                      twoColAt: 680,
+                      horizontalGap: 10,
+                      verticalGap: 8,
+                      children: [
+                        for (final entry in timelineEntries)
+                          _AttendanceRowCard(
+                            date: entry.date,
+                            status: entry.status,
+                            notes: entry.notes,
+                            isDark: isDarkTheme,
+                            presentColor: presentColor,
+                            lateColor: lateColor,
+                            absentColor: absentColor,
+                            neutralColor: neutralColor,
+                          ),
+                      ],
+                    ),
+                ],
               ),
-          ],
+                ),
+              ),
+            ),
+          ),
         ),
+      ],
+    );
+  }
+}
+
+class _SourceOptionTile extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final bool selected;
+  final Color primary;
+  final Color textPrimary;
+  final Color textSecondary;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _SourceOptionTile({
+    required this.title,
+    this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.primary,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AdminCalmCard(
+      onTap: onTap,
+      borderRadius: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 19,
+            color: selected ? primary : textSecondary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.font(
+                    fontSize: 13.8,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? primary : textPrimary,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: AppTypography.font(
+                      fontSize: 11.4,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (selected)
+            Icon(Icons.check_circle_rounded, size: 19, color: primary),
+        ],
       ),
     );
   }
+}
 
-  Widget _metricCell(
-    BuildContext context, {
-    required String value,
-    required String label,
-    required Color color,
-  }) {
+class _MetricCell extends StatelessWidget {
+  final String value;
+  final String label;
+  final Color color;
+  final Color textSecondary;
+
+  const _MetricCell({
+    required this.value,
+    required this.label,
+    required this.color,
+    required this.textSecondary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Expanded(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 value,
-                style: AppTypography.verveNumber(context).copyWith(
-                  fontSize: 28,
+                style: AppTypography.font(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
                   color: color,
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 label,
-                style: AppTypography.verveSubtitle(context),
+                style: AppTypography.font(
+                  fontSize: 11.2,
+                  fontWeight: FontWeight.w600,
+                  color: textSecondary,
+                ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AttendanceRowCard extends StatelessWidget {
+  final String date;
+  final String status;
+  final String? notes;
+  final bool isDark;
+  final Color presentColor;
+  final Color lateColor;
+  final Color absentColor;
+  final Color neutralColor;
+
+  const _AttendanceRowCard({
+    required this.date,
+    required this.status,
+    required this.notes,
+    required this.isDark,
+    required this.presentColor,
+    required this.lateColor,
+    required this.absentColor,
+    required this.neutralColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    final String statusText;
+    final Color statusColor;
+    switch (status) {
+      case 'present':
+        statusText = 'حاضر';
+        statusColor = presentColor;
+        break;
+      case 'late':
+        statusText = 'متأخر';
+        statusColor = lateColor;
+        break;
+      case 'absent':
+        statusText = 'غائب';
+        statusColor = absentColor;
+        break;
+      case 'excused':
+        statusText = 'بعذر';
+        statusColor = neutralColor;
+        break;
+      default:
+        statusText = 'لم يرصد';
+        statusColor = neutralColor;
+    }
+
+    return AdminCalmCard(
+      borderRadius: 15,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  date,
+                  style: AppTypography.font(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
+                ),
+                if (notes != null && notes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    notes!.trim(),
+                    style: AppTypography.font(
+                      fontSize: 12,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: statusColor.withValues(alpha: isDark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: statusColor.withValues(alpha: isDark ? 0.36 : 0.24),
+              ),
+            ),
+            child: Text(
+              statusText,
+              style: AppTypography.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: statusColor,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

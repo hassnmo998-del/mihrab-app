@@ -67,6 +67,12 @@ void main() {
       );
 
   final field = find.byKey(const ValueKey('discoverSearchField'));
+  final searchToggle = find.byKey(const ValueKey('discoverSearchToggle'));
+
+  Future<void> openDiscoverSearch(WidgetTester tester) async {
+    await tester.tap(searchToggle);
+    await tester.pumpAndSettle();
+  }
 
   group('اكتشف', () {
     late Mosque aleppo;
@@ -82,65 +88,64 @@ void main() {
     testWidgets('البحث بمسجد أو مدينة يُبقي المطابق فقط، ويتسامح مع ة/ه وأ/ا', (tester) async {
       await pump(tester, DiscoverScreen(onOpenScanner: () {}));
 
-      expect(find.text('درس بحلب أول'), findsOneWidget);
-      expect(find.text('درس بحمص ثاني'), findsOneWidget);
+      expect(find.textContaining('درس بحلب أول'), findsOneWidget);
+      expect(find.textContaining('درس بحمص ثاني'), findsOneWidget);
+
+      await openDiscoverSearch(tester);
 
       // اسم المسجد بهاء بدل التاء المربوطة
       await tester.enterText(field, 'الروضه');
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('درس بحلب أول'), findsOneWidget);
-      expect(find.text('درس بحمص ثاني'), findsNothing);
+      expect(find.textContaining('درس بحلب أول'), findsOneWidget);
+      expect(find.textContaining('درس بحمص ثاني'), findsNothing);
       expect(find.text('نتائج البحث عن «الروضه»'), findsOneWidget);
 
       // مدينة المسجد
       await tester.enterText(field, 'حمص');
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('درس بحلب أول'), findsNothing);
-      expect(find.text('درس بحمص ثاني'), findsOneWidget);
+      expect(find.textContaining('درس بحلب أول'), findsNothing);
+      expect(find.textContaining('درس بحمص ثاني'), findsOneWidget);
 
       // عنوان الدرس نفسه
       await tester.enterText(field, 'أول');
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('درس بحلب أول'), findsOneWidget);
-      expect(find.text('درس بحمص ثاني'), findsNothing);
+      expect(find.textContaining('درس بحلب أول'), findsOneWidget);
+      expect(find.textContaining('درس بحمص ثاني'), findsNothing);
 
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('لا نتيجة: رسالة واضحة، والمسح يعيد كل شيء', (tester) async {
       await pump(tester, DiscoverScreen(onOpenScanner: () {}));
+      await openDiscoverSearch(tester);
 
       await tester.enterText(field, 'تمبكتو');
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('لا توجد مجالس تطابق «تمبكتو»'), findsOneWidget);
-      expect(find.text('درس بحلب أول'), findsNothing);
+      expect(find.textContaining('درس بحلب أول'), findsNothing);
 
       await tester.tap(find.byTooltip('مسح البحث'));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('درس بحلب أول'), findsOneWidget);
-      expect(find.text('درس بحمص ثاني'), findsOneWidget);
+      expect(find.textContaining('درس بحلب أول'), findsOneWidget);
+      expect(find.textContaining('درس بحمص ثاني'), findsOneWidget);
       expect(find.textContaining('لا توجد مجالس تطابق'), findsNothing);
     });
 
     testWidgets('حرف واحد لا يبحث (لا يُفرغ القائمة)', (tester) async {
       await pump(tester, DiscoverScreen(onOpenScanner: () {}));
+      await openDiscoverSearch(tester);
       await tester.enterText(field, 'ح');
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('درس بحلب أول'), findsOneWidget);
-      expect(find.text('درس بحمص ثاني'), findsOneWidget);
+      expect(find.textContaining('درس بحلب أول'), findsOneWidget);
+      expect(find.textContaining('درس بحمص ثاني'), findsOneWidget);
     });
 
-    testWidgets('خانة بحث المجالس تختفي في تبويب التبرع (له خانته)', (tester) async {
+    testWidgets('الدروس المسجلة بلا بحث نصي (فرز فقط)', (tester) async {
       await pump(tester, DiscoverScreen(onOpenScanner: () {}));
-      expect(field, findsOneWidget);
-
-      final tab = find.textContaining('التبرع للمساجد');
-      await tester.ensureVisible(tab); // التبويبات شريط أفقي قابل للتمرير
-      await tester.pump();
-      await tester.tap(tab);
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('discoverDomeTab_archive')));
+      await tester.pumpAndSettle();
       expect(field, findsNothing);
-      expect(find.text('ابحث باسم المسجد أو المدينة للتبرع...'), findsOneWidget);
+      expect(find.byKey(const ValueKey('archiveFilterButton')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -156,8 +161,11 @@ void main() {
       expect(find.text('جامع التقوى'), findsWidgets);
       expect(find.text('جامع الفرقان'), findsWidgets);
 
-      final box = find.byType(TextField);
-      await tester.enterText(box, 'التقوي'); // ياء بدل الألف المقصورة لا فرق، وهنا ياء أصلية
+      await tester.tap(find.byKey(const ValueKey('donationSearchToggle')));
+      await tester.pumpAndSettle();
+
+      final box = find.byKey(const ValueKey('donationSearchField'));
+      await tester.enterText(box, 'التقوي');
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('جامع التقوى'), findsWidgets);
       expect(find.text('جامع الفرقان'), findsNothing);
@@ -171,7 +179,9 @@ void main() {
 
     testWidgets('لا تطابق: رسالة «لا توجد مساجد تطابق»', (tester) async {
       await pump(tester, const MosqueDonationsView());
-      await tester.enterText(find.byType(TextField), 'تمبكتو');
+      await tester.tap(find.byKey(const ValueKey('donationSearchToggle')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('donationSearchField')), 'تمبكتو');
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('لا توجد مساجد تطابق «تمبكتو»'), findsOneWidget);
     });

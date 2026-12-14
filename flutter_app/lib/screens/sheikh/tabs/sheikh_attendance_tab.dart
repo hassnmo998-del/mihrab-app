@@ -2,17 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../presentation/widgets/profile_image_picker.dart';
-import '../../../presentation/widgets/widgets.dart';
 import '../../../services/data_service.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
 class SheikhAttendanceTab extends StatefulWidget {
   final Sheikh sheikh;
   final List<Student> students;
   final List<Halaqa> halaqat;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const SheikhAttendanceTab({
     super.key,
@@ -20,6 +25,8 @@ class SheikhAttendanceTab extends StatefulWidget {
     required this.students,
     required this.halaqat,
     this.isDark = false,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -45,8 +52,10 @@ class _SheikhAttendanceTabState extends State<SheikhAttendanceTab> {
       final sheikhId = widget.sheikh.id;
       if (mounted) {
         setState(() {
-          _enableAttendancePoints = prefs.getBool('att_points_enabled_$sheikhId') ?? false;
-          _presentPoints = prefs.getInt('att_points_present_$sheikhId') ?? widget.sheikh.defaultAttendancePoints;
+          _enableAttendancePoints =
+              prefs.getBool('att_points_enabled_$sheikhId') ?? false;
+          _presentPoints = prefs.getInt('att_points_present_$sheikhId') ??
+              widget.sheikh.defaultAttendancePoints;
           _latePoints = prefs.getInt('att_points_late_$sheikhId') ?? 2;
           _absentPoints = prefs.getInt('att_points_absent_$sheikhId') ?? 0;
         });
@@ -54,451 +63,612 @@ class _SheikhAttendanceTabState extends State<SheikhAttendanceTab> {
     } catch (_) {}
   }
 
-  void _showAttendancePointsDialog(BuildContext context, DataService data) {
+  void _showAttendancePointsSheet(BuildContext context, DataService data) {
     bool tempEnable = _enableAttendancePoints;
     final presentCtrl = TextEditingController(text: _presentPoints.toString());
     final lateCtrl = TextEditingController(text: _latePoints.toString());
     final absentCtrl = TextEditingController(text: _absentPoints.toString());
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setMState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            'إعدادات نقاط الحضور والغياب (اختياري)',
-            style: AppTypography.dialogTitle(context),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setMState) {
+          final theme = Theme.of(ctx);
+          final isDark = theme.brightness == Brightness.dark;
+          final primary = theme.colorScheme.primary;
+          final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+          final textSecondary =
+              isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+          return MihrabGlassSheetContainer(
+            title: 'نقاط الحضور والغياب',
+            icon: Icons.tune_rounded,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    'احتساب نقاط الحضور تلقائياً',
-                    style: AppTypography.titleBold(context, fontSize: 13.5),
+                Container(
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: isDark ? 0.08 : 0.045),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: primary.withValues(alpha: isDark ? 0.28 : 0.16),
+                    ),
                   ),
-                  subtitle: Text(
-                    'عند الإيقاف، لا يتم منح نقاط، ويسجل الحضور والغياب فقط',
-                    style: AppTypography.verveSubtitle(context),
+                  child: SwitchListTile(
+                    title: Text(
+                      'احتساب نقاط الحضور تلقائياً',
+                      style: AppTypography.font(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'عند الإيقاف يُسجّل الحضور والغياب فقط دون منح نقاط',
+                      style: AppTypography.font(
+                        fontSize: 11.8,
+                        color: textSecondary,
+                      ),
+                    ),
+                    value: tempEnable,
+                    activeThumbColor: Colors.white,
+                    activeTrackColor: primary,
+                    inactiveThumbColor:
+                        isDark ? Colors.white70 : Colors.grey.shade600,
+                    inactiveTrackColor: isDark
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : Colors.black.withValues(alpha: 0.10),
+                    trackOutlineColor:
+                        const WidgetStatePropertyAll(Colors.transparent),
+                    onChanged: (v) => setMState(() => tempEnable = v),
                   ),
-                  value: tempEnable,
-                  activeThumbColor: AppColors.terracottaPrimary,
-                  onChanged: (v) => setMState(() => tempEnable = v),
                 ),
                 if (tempEnable) ...[
-                  const Divider(),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: presentCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'نقاط الحاضر',
-                      suffixText: 'نقطة',
-                    ),
+                    style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    decoration: adminInputDecoration(
+                      ctx,
+                      label: 'نقاط الحاضر',
+                    ).copyWith(suffixText: 'نقطة'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: lateCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'نقاط المتأخر',
-                      suffixText: 'نقطة',
-                    ),
+                    style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    decoration: adminInputDecoration(
+                      ctx,
+                      label: 'نقاط المتأخر',
+                    ).copyWith(suffixText: 'نقطة'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: absentCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'نقاط الغائب (عادة صفر)',
-                      suffixText: 'نقطة',
-                    ),
+                    style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                    decoration: adminInputDecoration(
+                      ctx,
+                      label: 'نقاط الغائب (عادة صفر)',
+                    ).copyWith(suffixText: 'نقطة'),
                   ),
                 ],
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.terracottaPrimary,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  'إلغاء',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
               ),
-              onPressed: () {
-                final newEnable = tempEnable;
-                // الحضور يمنح نقاطاً ولا يخصم: قيمة سالبة كانت تُحفظ ولا يُعمل بها
-                int points(String text, int fallback) {
-                  final value = int.tryParse(text.trim()) ?? fallback;
-                  return value < 0 ? 0 : value;
-                }
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                ),
+                onPressed: () {
+                  final newEnable = tempEnable;
+                  int points(String text, int fallback) {
+                    final value = int.tryParse(text.trim()) ?? fallback;
+                    return value < 0 ? 0 : value;
+                  }
 
-                final newPresent = points(presentCtrl.text, 5);
-                final newLate = points(lateCtrl.text, 2);
-                final newAbsent = points(absentCtrl.text, 0);
+                  final newPresent = points(presentCtrl.text, 5);
+                  final newLate = points(lateCtrl.text, 2);
+                  final newAbsent = points(absentCtrl.text, 0);
 
-                setState(() {
-                  _enableAttendancePoints = newEnable;
-                  _presentPoints = newPresent;
-                  _latePoints = newLate;
-                  _absentPoints = newAbsent;
-                });
+                  setState(() {
+                    _enableAttendancePoints = newEnable;
+                    _presentPoints = newPresent;
+                    _latePoints = newLate;
+                    _absentPoints = newAbsent;
+                  });
 
-                SharedPreferences.getInstance().then((prefs) {
-                  final sheikhId = widget.sheikh.id;
-                  prefs.setBool('att_points_enabled_$sheikhId', newEnable);
-                  prefs.setInt('att_points_present_$sheikhId', newPresent);
-                  prefs.setInt('att_points_late_$sheikhId', newLate);
-                  prefs.setInt('att_points_absent_$sheikhId', newAbsent);
-                }).catchError((_) {});
+                  SharedPreferences.getInstance().then((prefs) {
+                    final sheikhId = widget.sheikh.id;
+                    prefs.setBool('att_points_enabled_$sheikhId', newEnable);
+                    prefs.setInt('att_points_present_$sheikhId', newPresent);
+                    prefs.setInt('att_points_late_$sheikhId', newLate);
+                    prefs.setInt('att_points_absent_$sheikhId', newAbsent);
+                  }).catchError((_) {});
 
-                data.updateSheikh(
-                  sheikhId: widget.sheikh.id,
-                  fullName: widget.sheikh.fullName,
-                  phone: widget.sheikh.phone,
-                  profileImageUrl: widget.sheikh.profileImageUrl,
-                  defaultAttendancePoints: newPresent,
-                );
+                  data.updateSheikh(
+                    sheikhId: widget.sheikh.id,
+                    fullName: widget.sheikh.fullName,
+                    phone: widget.sheikh.phone,
+                    profileImageUrl: widget.sheikh.profileImageUrl,
+                    defaultAttendancePoints: newPresent,
+                  );
 
-                Navigator.pop(ctx);
-              },
-              child: Text('حفظ', style: AppTypography.buttonText()),
-            ),
-          ],
-        ),
+                  Navigator.pop(ctx);
+                },
+                child: Text(
+                  'حفظ',
+                  style: AppTypography.font(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
+  }
+
+  Future<void> _pickDate(BuildContext context) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _attendanceDate,
+      firstDate: DateTime(2025),
+      lastDate: DateTime(2030),
+    );
+    if (d != null && mounted) {
+      setState(() => _attendanceDate = d);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
-
-    if (widget.students.isEmpty) {
-      return Center(
-        child: Text(
-          'لا يوجد طلاب مسجلون في حلقاتك حالياً. يمكنك تسجيل أول طالب من تبويب (طلاب الحلقة).',
-          style: AppTypography.verveSubtitle(context),
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     final dateStr = DateFormat('yyyy-MM-dd').format(_attendanceDate);
     final displayDateStr = DateFormat('yyyy/MM/dd').format(_attendanceDate);
     final activeHalaqa = widget.halaqat.firstOrNull;
-    final isToday = _attendanceDate.year == DateTime.now().year &&
-        _attendanceDate.month == DateTime.now().month &&
-        _attendanceDate.day == DateTime.now().day;
-    final isScheduledToday = activeHalaqa != null && activeHalaqa.isScheduledToday();
+    final now = DateTime.now();
+    final isToday = _attendanceDate.year == now.year &&
+        _attendanceDate.month == now.month &&
+        _attendanceDate.day == now.day;
+    final isScheduledToday =
+        activeHalaqa != null && activeHalaqa.isScheduledToday();
+
+    final sessionLabel = isToday
+        ? (isScheduledToday
+            ? 'جلسة اليوم مجدولة • ${activeHalaqa.formattedDays}'
+            : 'جلسة إضافية • ${activeHalaqa?.formattedDays ?? "غير محدد"}')
+        : 'جلسة تاريخ $displayDateStr';
+
+    final presentColor =
+        isDark ? const Color(0xFF5EB892) : const Color(0xFF2D8561);
+    final lateColor =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
+    final absentColor =
+        isDark ? const Color(0xFFD97E7E) : const Color(0xFFB54E4E);
+    final buttonRadius = BorderRadius.circular(11);
+    final unselectedBg = MihrabGlass.cardFill(context);
+    final unselectedBorder =
+        primary.withValues(alpha: isDark ? 0.24 : 0.16);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Verve Header Row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+        AdminSectionHeader(
+          title: 'رصد الحضور',
+          count: widget.students.length,
+          onBack: widget.onBack,
+          bottomRow: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // سطر جلسة اليوم مباشرة على التدرّج بلا غلاف وبألوان هادئة
+              Row(
                 children: [
-                  Text(
-                    'رصد الحضور اليومي ($displayDateStr)',
-                    style: AppTypography.verveHeaderTitle(context),
+                  Icon(
+                    isScheduledToday
+                        ? Icons.event_available_rounded
+                        : Icons.schedule_rounded,
+                    size: 14.5,
+                    color: isScheduledToday
+                        ? primary.withValues(alpha: isDark ? 0.85 : 0.78)
+                        : textSecondary,
                   ),
-                  if (isToday) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        UnifiedBadge(
-                          label: isScheduledToday
-                              ? 'جلسة اليوم مجدولة رسمياً (${activeHalaqa.formattedDays})'
-                              : 'جلسة إضافية (أيام الحلقة: ${activeHalaqa?.formattedDays ?? "غير محدد"})',
-                          backgroundColor: isScheduledToday
-                              ? Colors.green.withValues(alpha: 0.12)
-                              : Colors.amber.withValues(alpha: 0.12),
-                          textColor: isScheduledToday ? Colors.green.shade800 : Colors.amber.shade900,
-                        ),
-                      ],
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      sessionLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 12.6,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
+                      ),
                     ),
-                  ],
+                  ),
                 ],
               ),
+              const SizedBox(height: 10),
+              // نقاط الحضور والتاريخ بالتصميم الزجاجي الجديد تحتهما
               Wrap(
                 spacing: 8,
-                runSpacing: 6,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    ),
-                    onPressed: () => _showAttendancePointsDialog(context, data),
-                    icon: const Icon(Icons.tune, size: 16),
-                    label: Text(
-                      _enableAttendancePoints ? 'نقاط الحضور: مفعل (+$_presentPoints)' : 'نقاط الحضور: اختياري',
-                      style: AppTypography.bodyRegular(context, fontSize: 12),
-                    ),
+                  AdminHeaderActionPill(
+                    key: const ValueKey('sheikhAttendancePointsButton'),
+                    label: _enableAttendancePoints
+                        ? 'نقاط الحضور (+$_presentPoints)'
+                        : 'نقاط الحضور',
+                    icon: Icons.tune_rounded,
+                    showActiveDot: _enableAttendancePoints,
+                    onTap: () => _showAttendancePointsSheet(context, data),
                   ),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    ),
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: _attendanceDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime(2030),
-                      );
-                      if (d != null) setState(() => _attendanceDate = d);
-                    },
-                    icon: const Icon(Icons.calendar_today, size: 16),
-                    label: Text(
-                      'تغيير التاريخ',
-                      style: AppTypography.bodyRegular(context, fontSize: 12),
-                    ),
+                  AdminHeaderActionPill(
+                    key: const ValueKey('sheikhAttendanceDateButton'),
+                    label: displayDateStr,
+                    icon: Icons.calendar_today_outlined,
+                    onTap: () => _pickDate(context),
                   ),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
 
-        // Verve Minimal Attendance List
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => context.read<DataService>().syncWithSupabase(),
             child: widget.students.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      48,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
                     children: [
-                      SizedBox(height: MediaQuery.of(context).size.height * 0.2),
                       Center(
                         child: Text(
-                          'لا يوجد طلاب مسجلون في هذه الحلقة بعد',
-                          style: AppTypography.verveSubtitle(context),
+                          'لا يوجد طلاب مسجلون في حلقاتك حالياً',
+                          style: AppTypography.font(
+                            fontSize: 14,
+                            color: textSecondary,
+                          ),
+                          textAlign: TextAlign.center,
                         ),
                       ),
                     ],
                   )
-                : ListView.separated(
+                : MihrabResponsiveListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      6,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
+                    maxColumns: 2,
+                    twoColAt: 720,
+                    maxContentWidth: 1160,
+                    horizontalGap: 12,
+                    verticalGap: 10,
                     itemCount: widget.students.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
                     itemBuilder: (context, idx) {
-              final student = widget.students[idx];
-              final existingAtt = data
-                  .getAttendanceForDate(student.halaqaId, dateStr)
-                  .where((a) => a.studentId == student.id)
-                  .firstOrNull;
-              final currentStatus = existingAtt?.status;
-              final serialNumber = (idx + 1).toString().padLeft(2, '0');
+                      final student = widget.students[idx];
+                      final existingAtt = data
+                          .getAttendanceForDate(student.halaqaId, dateStr)
+                          .where((a) => a.studentId == student.id)
+                          .firstOrNull;
+                      final currentStatus = existingAtt?.status;
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 600;
+                      final (String? statusText, Color statusColor) =
+                          switch (currentStatus) {
+                        'present' => ('حاضر', presentColor),
+                        'late' => ('متأخر', lateColor),
+                        'absent' => ('غائب', absentColor),
+                        _ => (null, textSecondary),
+                      };
 
-                  final serialWidget = SizedBox(
-                    width: isNarrow ? 36 : 52,
-                    child: Text(
-                      serialNumber,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTypography.verveNumber(context),
-                    ),
-                  );
-
-                  final avatarWidget = ProfileImagePicker(
-                    radius: isNarrow ? 18 : 20,
-                    isEditable: false,
-                    initialImageUrl: student.profileImageUrl,
-                    fallbackName: student.fullName,
-                    onImageChanged: (_) {},
-                  );
-
-                  final nameWidget = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        student.fullName,
-                        style: AppTypography.verveTitle(context),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${student.totalPoints} نقطة • الحالة: ${currentStatus != null ? (currentStatus == "present" ? "حاضر ✅" : (currentStatus == "late" ? "متأخر ⏳" : "غائب ❌")) : "لم يرصد بعد"}',
-                        style: AppTypography.verveSubtitle(context),
-                      ),
-                    ],
-                  );
-
-                  final buttonsWidget = Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: currentStatus == 'present'
-                              ? AppColors.terracottaPrimary
-                              : (isDark ? Colors.white10 : const Color(0xFFF1F5F9)),
-                          foregroundColor: currentStatus == 'present'
-                              ? Colors.white
-                              : (isDark ? Colors.white70 : AppColors.obsidianEspresso),
-                          elevation: 0,
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        ),
-                        onPressed: () {
-                          data.recordAttendance(
-                            studentId: student.id,
-                            halaqaId: student.halaqaId,
-                            sessionDate: dateStr,
-                            status: 'present',
-                            pointsEarned: _enableAttendancePoints ? _presentPoints : 0,
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(_enableAttendancePoints
-                                  ? 'تم رصد حضور ${student.fullName} (+$_presentPoints نقطة)'
-                                  : 'تم رصد حضور ${student.fullName}'),
-                              duration: const Duration(milliseconds: 700),
+                      return AdminCalmCard(
+                        padding: const EdgeInsets.fromLTRB(13, 12, 13, 11),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // الاسم فقط + الصورة (بلا ترقيم وبلا عدد نقاط)
+                            Row(
+                              children: [
+                                ProfileImagePicker(
+                                  radius: 20,
+                                  isEditable: false,
+                                  initialImageUrl: student.profileImageUrl,
+                                  fallbackName: student.fullName,
+                                  onImageChanged: (_) {},
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Text(
+                                    student.fullName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.font(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (statusText != null) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: statusColor.withValues(
+                                        alpha: isDark ? 0.18 : 0.10,
+                                      ),
+                                      borderRadius: BorderRadius.circular(9),
+                                      border: Border.all(
+                                        color: statusColor.withValues(
+                                          alpha: isDark ? 0.40 : 0.26,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      statusText,
+                                      style: AppTypography.font(
+                                        fontSize: 11.2,
+                                        fontWeight: FontWeight.w700,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          );
-                        },
-                        child: Text(
-                          'حاضر',
-                          style: AppTypography.buttonText(
-                            color: currentStatus == 'present'
-                                ? Colors.white
-                                : (isDark ? Colors.white70 : AppColors.obsidianEspresso),
-                          ),
-                        ),
-                      ),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: currentStatus == 'late'
-                              ? AppColors.gold.withValues(alpha: 0.2)
-                              : Colors.transparent,
-                          side: BorderSide(
-                            color: currentStatus == 'late'
-                                ? AppColors.gold
-                                : (isDark ? Colors.white24 : Colors.black26),
-                          ),
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        ),
-                        onPressed: () {
-                          data.recordAttendance(
-                            studentId: student.id,
-                            halaqaId: student.halaqaId,
-                            sessionDate: dateStr,
-                            status: 'late',
-                            pointsEarned: _enableAttendancePoints ? _latePoints : 0,
-                          );
-                        },
-                        child: Text(
-                          'متأخر',
-                          style: AppTypography.bodyRegular(
-                            context,
-                            color: currentStatus == 'late' ? AppColors.goldDark : null,
-                          ),
-                        ),
-                      ),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: currentStatus == 'absent'
-                              ? Colors.redAccent.withValues(alpha: 0.15)
-                              : Colors.transparent,
-                          side: BorderSide(
-                            color: currentStatus == 'absent'
-                                ? Colors.redAccent
-                                : (isDark ? Colors.white24 : Colors.black26),
-                          ),
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        ),
-                        onPressed: () {
-                          data.recordAttendance(
-                            studentId: student.id,
-                            halaqaId: student.halaqaId,
-                            sessionDate: dateStr,
-                            status: 'absent',
-                            pointsEarned: _enableAttendancePoints ? _absentPoints : 0,
-                          );
-                        },
-                        child: Text(
-                          'غائب',
-                          style: AppTypography.bodyRegular(
-                            context,
-                            color: currentStatus == 'absent' ? Colors.redAccent : null,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
+                            const SizedBox(height: 11),
+                            Divider(
+                              height: 1,
+                              thickness: 0.75,
+                              color: primary.withValues(
+                                alpha: isDark ? 0.18 : 0.12,
+                              ),
+                            ),
+                            const SizedBox(height: 9),
 
-                  if (isNarrow) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              serialWidget,
-                              const SizedBox(width: 6),
-                              avatarWidget,
-                              const SizedBox(width: 10),
-                              Expanded(child: nameWidget),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 42),
-                            child: buttonsWidget,
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        serialWidget,
-                        const SizedBox(width: 8),
-                        avatarWidget,
-                        const SizedBox(width: 12),
-                        Expanded(flex: 4, child: nameWidget),
-                        buttonsWidget,
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+                            // الأزرار الثلاثة تحت الفاصل بزوايا ناعمة وألوان هادئة غير فاقعة
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: currentStatus == 'present'
+                                          ? presentColor.withValues(
+                                              alpha: isDark ? 0.22 : 0.13,
+                                            )
+                                          : unselectedBg,
+                                      foregroundColor: currentStatus == 'present'
+                                          ? presentColor
+                                          : textSecondary,
+                                      elevation: 0,
+                                      shadowColor: Colors.transparent,
+                                      side: BorderSide(
+                                        color: currentStatus == 'present'
+                                            ? presentColor.withValues(
+                                                alpha: isDark ? 0.56 : 0.42,
+                                              )
+                                            : unselectedBorder,
+                                        width: currentStatus == 'present'
+                                            ? 1.25
+                                            : 0.95,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: buttonRadius,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 9,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () {
+                                      data.recordAttendance(
+                                        studentId: student.id,
+                                        halaqaId: student.halaqaId,
+                                        sessionDate: dateStr,
+                                        status: 'present',
+                                        pointsEarned: _enableAttendancePoints
+                                            ? _presentPoints
+                                            : 0,
+                                      );
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            _enableAttendancePoints
+                                                ? 'تم رصد حضور ${student.fullName} (+$_presentPoints نقطة)'
+                                                : 'تم رصد حضور ${student.fullName}',
+                                          ),
+                                          duration: const Duration(
+                                            milliseconds: 700,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Text(
+                                      'حاضر',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.font(
+                                        fontSize: 12.6,
+                                        fontWeight: currentStatus == 'present'
+                                            ? FontWeight.w800
+                                            : FontWeight.w700,
+                                        color: currentStatus == 'present'
+                                            ? presentColor
+                                            : textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: currentStatus == 'late'
+                                          ? lateColor.withValues(
+                                              alpha: isDark ? 0.22 : 0.13,
+                                            )
+                                          : unselectedBg,
+                                      side: BorderSide(
+                                        color: currentStatus == 'late'
+                                            ? lateColor.withValues(
+                                                alpha: isDark ? 0.56 : 0.42,
+                                              )
+                                            : unselectedBorder,
+                                        width: currentStatus == 'late'
+                                            ? 1.25
+                                            : 0.95,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: buttonRadius,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 9,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () {
+                                      data.recordAttendance(
+                                        studentId: student.id,
+                                        halaqaId: student.halaqaId,
+                                        sessionDate: dateStr,
+                                        status: 'late',
+                                        pointsEarned: _enableAttendancePoints
+                                            ? _latePoints
+                                            : 0,
+                                      );
+                                    },
+                                    child: Text(
+                                      'متأخر',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.font(
+                                        fontSize: 12.6,
+                                        fontWeight: currentStatus == 'late'
+                                            ? FontWeight.w800
+                                            : FontWeight.w700,
+                                        color: currentStatus == 'late'
+                                            ? lateColor
+                                            : textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: currentStatus == 'absent'
+                                          ? absentColor.withValues(
+                                              alpha: isDark ? 0.22 : 0.13,
+                                            )
+                                          : unselectedBg,
+                                      side: BorderSide(
+                                        color: currentStatus == 'absent'
+                                            ? absentColor.withValues(
+                                                alpha: isDark ? 0.56 : 0.42,
+                                              )
+                                            : unselectedBorder,
+                                        width: currentStatus == 'absent'
+                                            ? 1.25
+                                            : 0.95,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: buttonRadius,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 9,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () {
+                                      data.recordAttendance(
+                                        studentId: student.id,
+                                        halaqaId: student.halaqaId,
+                                        sessionDate: dateStr,
+                                        status: 'absent',
+                                        pointsEarned: _enableAttendancePoints
+                                            ? _absentPoints
+                                            : 0,
+                                      );
+                                    },
+                                    child: Text(
+                                      'غائب',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.font(
+                                        fontSize: 12.6,
+                                        fontWeight: currentStatus == 'absent'
+                                            ? FontWeight.w800
+                                            : FontWeight.w700,
+                                        color: currentStatus == 'absent'
+                                            ? absentColor
+                                            : textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
           ),
         ),
-      ),
-    ],
-  );
-}
+      ],
+    );
+  }
 }

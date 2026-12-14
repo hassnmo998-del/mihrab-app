@@ -190,7 +190,12 @@ class DataService extends ChangeNotifier {
   bool get isDarkMode => _localDataSource.isDarkMode;
 
   void toggleTheme() {
-    _localDataSource.isDarkMode = !_localDataSource.isDarkMode;
+    setDarkMode(!_localDataSource.isDarkMode);
+  }
+
+  void setDarkMode(bool dark) {
+    if (_localDataSource.isDarkMode == dark) return;
+    _localDataSource.isDarkMode = dark;
     _localDataSource.saveThemeMode();
     notifyListeners();
   }
@@ -3391,12 +3396,15 @@ class DataService extends ChangeNotifier {
     final mosque = getMosqueById(mosqueId);
     if (mosque == null) return;
 
+    final cleanImageUrl = imageUrl?.trim();
+    final hasImage = cleanImageUrl != null && cleanImageUrl.isNotEmpty;
     final updated = mosque.copyWith(
       isDonationEnabled: isEnabled,
       donationAccountName: accountName,
       donationAccountNumber: accountNumber,
       donationDescription: description,
-      donationImageUrl: imageUrl,
+      donationImageUrl: hasImage ? cleanImageUrl : null,
+      clearDonationImage: !hasImage,
     );
 
     final idx = _localDataSource.mosques.indexWhere((m) => m.id == mosqueId);
@@ -3413,7 +3421,7 @@ class DataService extends ChangeNotifier {
       'account_name': accountName,
       'account_number': accountNumber,
       'description': description,
-      'image_url': imageUrl,
+      'image_url': updated.donationImageUrl,
     });
 
     final donationEvent = CommunityEvent(

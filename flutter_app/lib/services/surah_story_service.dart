@@ -31,21 +31,18 @@ class SurahStoryService {
   SurahStoryService._();
 
   static Map<int, SurahStoryModel>? _storiesMap;
-  static bool _isLoading = false;
+  static Future<void>? _loadingFuture;
 
   static bool get isLoaded => _storiesMap != null;
 
   /// Ensures Surah Stories dataset is loaded into memory asynchronously.
   static Future<void> ensureLoaded() async {
     if (isLoaded) return;
-    if (_isLoading) {
-      while (_isLoading) {
-        await Future.delayed(const Duration(milliseconds: 30));
-      }
-      return;
-    }
+    _loadingFuture ??= _loadInternal();
+    await _loadingFuture;
+  }
 
-    _isLoading = true;
+  static Future<void> _loadInternal() async {
     try {
       final jsonString = await rootBundle.loadString('assets/data/surah_stories.json');
       final Map<String, dynamic> rawMap = jsonDecode(jsonString);
@@ -60,7 +57,7 @@ class SurahStoryService {
     } catch (e) {
       _storiesMap = {};
     } finally {
-      _isLoading = false;
+      _loadingFuture = null;
     }
   }
 

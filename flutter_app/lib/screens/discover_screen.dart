@@ -1,34 +1,42 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:file_picker/file_picker.dart';
+
 import '../core/theme/app_theme.dart';
 import '../core/utils/app_file_launcher.dart';
 import '../models/models.dart';
-import '../presentation/widgets/widgets.dart';
-import '../services/data_service.dart';
+import '../presentation/widgets/mihrab_glass.dart';
+import '../presentation/widgets/mihrab_responsive.dart';
 import '../services/audio_upload_queue_manager.dart';
+import '../services/data_service.dart';
 import '../services/lesson_audio_service.dart';
 import '../services/lesson_schedule.dart';
 import '../services/sync/discover_search.dart';
 import '../services/telegram_media_resolver.dart';
-import '../widgets/app_user_avatar.dart';
 import '../widgets/qr_dialogs.dart';
+import 'admin/widgets/admin_glass_sheets.dart';
 import 'discover/dialogs/discover_event_dialog.dart';
-import 'discover/dialogs/lesson_speakers_field.dart';
+import 'discover/discover_navigation.dart';
 import 'discover/lesson_audio_import_flow.dart';
 import 'discover/sheikh_live_lesson_screen.dart';
-import 'discover/widgets/lesson_record_split_button.dart';
-import 'package:path_provider/path_provider.dart';
-import 'discover/widgets/prayer_times_qibla_view.dart';
+import 'discover/widgets/discover_archive_card.dart';
+import 'discover/widgets/discover_dome_tabs.dart';
+import 'discover/widgets/discover_filter_sheets.dart';
+import 'discover/widgets/discover_lesson_card.dart';
 import 'discover/widgets/mosque_donations_view.dart';
-import 'discover/widgets/islamic_zad_hub_view.dart';
-// import 'discover/widgets/islamic_media_hub_view.dart';
 
+/// شاشة الفعاليات الجديدة بتصميم محراب الزجاجي المضيء:
+/// - 3 صفحات متصلة بالتمرير العرضي (PageView):
+///   0 = مجالس العلم العامة
+///   1 = الدروس المسجلة
+///   2 = التبرع للمساجد (يُدخل إليها أيضاً مباشرة من زر القلب النابض في الشريط العلوي)
+/// - شريط القبة المسطحة المفتوح للأسفل يفصل بين «مجالس العلم» و«الدروس المسجلة»،
+///   وعند الوصول لصفحة التبرع لا يضيء أي قسم منهما.
 class DiscoverScreen extends StatefulWidget {
   final VoidCallback onOpenScanner;
 
@@ -39,31 +47,42 @@ class DiscoverScreen extends StatefulWidget {
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  String _activeMainTab = 'upcoming'; // 'upcoming' or 'archive'
+  late final PageController _pageController;
+  final ScrollController _outerScrollController = ScrollController();
+  int _currentPage = DiscoverNavigation.lessonsPage;
+  int _previousPage = DiscoverNavigation.lessonsPage;
+  int? _animatingTargetPage;
+
+  // فلاتر مؤقتة في الذاكرة فقط (تعود للوضع الافتراضي عند إعادة فتح التطبيق)
   String _selectedFilter = 'all';
   String _selectedArchiveSheikh = 'all';
   String _selectedArchiveMosque = 'all';
   String _archiveSortType = 'newest';
-
-  /// فلتر الأرشيف: 'all' أو 'audio' (الدروس التي لها تسجيل صوتي).
   String _archiveMediaFilter = 'all';
 
-  /// يعيد بناء القائمة كل دقيقة: درس المرة الواحدة يختفي حين ينقضي موعده،
-  /// وباب الأسئلة يُغلق ويُفتح في وقته، ولو لم يلمس المستخدم الشاشة.
   Timer? _clockTimer;
 
-  final TextEditingController _archiveSearchCtrl = TextEditingController();
-
-  /// بحث «اكتشف»: مسجد أو مدينة أو عنوان درس أو محاضِر. الفلترة على ما في الجهاز فورية،
-  /// وطلب الخادم بعد توقف الكتابة قليلاً (يجلب من خارج ما حولك).
+  // بحث مجالس العلم (يُفتح بأيقونة البحث أسفل العنوان، ويختفي عند النقر خارجه وهو فارغ)
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  bool _searchOpen = false;
   Timer? _searchDebounce;
   String _searchQuery = '';
   bool _searching = false;
   bool _searchFailed = false;
+
+  // بحث صفحة التبرع (فوق القبة الثابتة)
+  final TextEditingController _donationSearchCtrl = TextEditingController();
+  final FocusNode _donationSearchFocus = FocusNode();
+  bool _donationSearchOpen = false;
+  Timer? _donationSearchDebounce;
+  String _donationSearchQuery = '';
+  bool _donationSearching = false;
+  bool _donationSearchFailed = false;
+
   late final DataService _data;
 
-  // مشغّل الدروس على مستوى التطبيق: يكمل التشغيل عند مغادرة هذا التبويب وبالخلفية
+  // مشغّل الدروس على مستوى التطبيق
   final LessonAudioService _lesson = LessonAudioService.instance;
   String? get _activeAudioId => _lesson.activeEventId;
   bool get _isPlaying => _lesson.isPlaying;
@@ -76,6 +95,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   void initState() {
     super.initState();
     _data = Provider.of<DataService>(context, listen: false);
+    final initial = DiscoverNavigation.requestedPage.value ?? DiscoverNavigation.lessonsPage;
+    DiscoverNavigation.requestedPage.value = null;
+    _currentPage = initial.clamp(0, 2);
+    _previousPage = _currentPage;
+    DiscoverNavigation.currentPage.value = _currentPage;
+    _pageController = PageController(initialPage: _currentPage);
+    DiscoverNavigation.requestedPage.addListener(_handleExternalPageRequest);
+    _donationSearchCtrl.addListener(_onDonationSearchChanged);
+
     _determinePosition();
     _lesson.addListener(_onLessonChanged);
     _lesson.onError = _showLessonError;
@@ -83,6 +111,54 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
         if (mounted) setState(() {});
       });
+    }
+  }
+
+  void _handleExternalPageRequest() {
+    final target = DiscoverNavigation.requestedPage.value;
+    if (target == null || !mounted) return;
+    DiscoverNavigation.requestedPage.value = null;
+    _goToPage(target.clamp(0, 2));
+  }
+
+  double _currentPageProgress() {
+    if (_pageController.hasClients && _pageController.positions.length == 1) {
+      return _pageController.page ?? _currentPage.toDouble();
+    }
+    return _currentPage.toDouble();
+  }
+
+  void _goToPage(int index) {
+    if (index == _currentPage) return;
+    _collapseSearchIfEmpty();
+    _collapseDonationSearchIfEmpty();
+    setState(() {
+      _previousPage = _currentPage;
+      _currentPage = index;
+      _animatingTargetPage = index;
+    });
+    DiscoverNavigation.currentPage.value = index;
+    if (_pageController.hasClients) {
+      _pageController
+          .animateToPage(
+        index,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      )
+          .whenComplete(() {
+        if (mounted && _animatingTargetPage == index) {
+          _animatingTargetPage = null;
+        }
+      });
+    } else {
+      _animatingTargetPage = null;
+    }
+    if (_outerScrollController.hasClients && _outerScrollController.offset > 0) {
+      _outerScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
     }
   }
 
@@ -97,16 +173,45 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
   @override
   void dispose() {
-    // The lesson keeps playing; this screen just stops listening.
+    DiscoverNavigation.requestedPage.removeListener(_handleExternalPageRequest);
+    _pageController.dispose();
+    _outerScrollController.dispose();
     _clockTimer?.cancel();
     _lesson.removeListener(_onLessonChanged);
     if (_lesson.onError == _showLessonError) _lesson.onError = null;
-    _archiveSearchCtrl.dispose();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
-    // نتائج البحث لا تبقى بعد مغادرة الشاشة (بعد إتمام الإطار لا أثناء هدم الشجرة)
-    scheduleMicrotask(_data.clearDiscoverSearch);
+    _searchFocus.dispose();
+    _donationSearchDebounce?.cancel();
+    _donationSearchCtrl.removeListener(_onDonationSearchChanged);
+    _donationSearchCtrl.dispose();
+    _donationSearchFocus.dispose();
+    scheduleMicrotask(() {
+      DiscoverNavigation.currentPage.value = DiscoverNavigation.lessonsPage;
+      _data.clearDiscoverSearch();
+    });
     super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen && _searchCtrl.text.trim().isEmpty) {
+        _searchFocus.unfocus();
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _collapseSearchIfEmpty() {
+    if (_searchOpen && _searchCtrl.text.trim().isEmpty) {
+      _searchFocus.unfocus();
+      setState(() => _searchOpen = false);
+    }
   }
 
   /// كل حرف: فلترة فورية على ما في الجهاز. وبعد توقف الكتابة: سؤال الخادم.
@@ -132,7 +237,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         _searchFailed = false;
       });
       final ok = await _data.searchDiscover(asked);
-      // كتب المستخدم شيئاً آخر أثناء الانتظار: الرد القديم لا يكتب فوق الأحدث
       if (!mounted || _searchQuery != asked) return;
       setState(() {
         _searching = false;
@@ -144,6 +248,59 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   void _clearSearch() {
     _searchCtrl.clear();
     _onSearchChanged('');
+    _collapseSearchIfEmpty();
+  }
+
+  void _toggleDonationSearch() {
+    setState(() {
+      _donationSearchOpen = !_donationSearchOpen;
+      if (!_donationSearchOpen && _donationSearchCtrl.text.trim().isEmpty) {
+        _donationSearchFocus.unfocus();
+      }
+    });
+    if (_donationSearchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _donationSearchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _collapseDonationSearchIfEmpty() {
+    if (_donationSearchOpen && _donationSearchCtrl.text.trim().isEmpty) {
+      _donationSearchFocus.unfocus();
+      setState(() => _donationSearchOpen = false);
+    }
+  }
+
+  void _onDonationSearchChanged() {
+    _donationSearchDebounce?.cancel();
+    final text = _donationSearchCtrl.text.trim();
+    final searchable = DiscoverSearch.isSearchable(text);
+    setState(() {
+      _donationSearchQuery = text;
+      if (!searchable) {
+        _donationSearching = false;
+        _donationSearchFailed = false;
+      }
+    });
+    if (!searchable) {
+      _data.clearDiscoverSearch();
+      return;
+    }
+    _donationSearchDebounce = Timer(const Duration(milliseconds: 450), () async {
+      if (!mounted) return;
+      final asked = text;
+      setState(() {
+        _donationSearching = true;
+        _donationSearchFailed = false;
+      });
+      final ok = await _data.searchDiscover(asked);
+      if (!mounted || _donationSearchQuery != asked) return;
+      setState(() {
+        _donationSearching = false;
+        _donationSearchFailed = !ok;
+      });
+    });
   }
 
   Future<void> _determinePosition() async {
@@ -158,7 +315,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         if (!mounted) return;
         _currentPosition = pos;
         final data = Provider.of<DataService>(context, listen: false);
-        // بالمزامنة بالنطاق تُجلب دروس «اكتشف» القريبة هنا (لا أثر بالمزامنة الكاملة)
         await data.refreshDiscoverEvents(
           latitude: pos.latitude,
           longitude: pos.longitude,
@@ -178,23 +334,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     } catch (_) {}
   }
 
-  String _formatDuration(Duration d) {
-    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return d.inHours > 0
-        ? '${d.inHours.toString().padLeft(2, '0')}:$minutes:$seconds'
-        : '$minutes:$seconds';
+  Future<void> _refreshAll(DataService data) async {
+    await data.syncWithSupabase();
+    await data.refreshDiscoverEvents(
+      latitude: _currentPosition?.latitude,
+      longitude: _currentPosition?.longitude,
+    );
   }
 
   void _playOrPause(CommunityEvent ev) => _lesson.playOrPause(ev);
+  void _stopAndClosePlayer() => _lesson.stop();
+  void _seekRelative(int seconds) => _lesson.seekRelative(seconds);
+  void _cyclePlaybackRate() => _lesson.cycleRate();
 
-  /// يفتح مرفق الدرس بتطبيق الجهاز الافتراضي (مشغّل الفيديو، قارئ PDF...).
-  ///
-  /// نوقف صوت الدرس أولاً عند فتح فيديو كي لا يتداخل صوتان.
-  Future<void> _openAttachment(
-    CommunityEvent ev,
-    AppAttachmentInfo info,
-  ) async {
+  Future<void> _openAttachment(CommunityEvent ev, AppAttachmentInfo info) async {
     final source = ev.videoRecordUrl;
     if (source == null || source.trim().isEmpty) return;
 
@@ -204,82 +357,64 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (mounted) await AppFileLauncher.open(context, source);
   }
 
-  void _stopAndClosePlayer() => _lesson.stop();
-
-  void _seekRelative(int seconds) => _lesson.seekRelative(seconds);
-
-  void _cyclePlaybackRate() => _lesson.cycleRate();
-
-  void _showAskQuestionDialog(
-    BuildContext context,
-    CommunityEvent ev,
-    DataService data,
-  ) {
+  void _showAskQuestionDialog(BuildContext context, CommunityEvent ev, DataService data) {
     final questionCtrl = TextEditingController();
     final existingQuestions = data.getCurrentEventQuestions(ev);
     final remainingQuestions = ev.maxQuestions - existingQuestions.length;
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
       builder: (ctx) {
-        final primaryColor = Theme.of(context).primaryColor;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-          title: Row(
-            children: [
-              Icon(Icons.help_outline_rounded, color: primaryColor),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'طرح سؤال مجهول الهوية',
-                  style: AppTypography.titleBold(context, fontSize: 15),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primaryColor = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+        return MihrabGlassSheetContainer(
+          title: 'طرح سؤال مجهول',
+          icon: Icons.help_outline_rounded,
+          body: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'درس: ${ev.title} (${ev.organizerName})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
+                '${ev.title} (${ev.organizerName})',
+                style: AppTypography.font(
+                  fontSize: 13.8,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                'سؤالك سيظهر للشيخ مباشرة في شاشة الدرس بدون اسمك أو أي بيانات شخصية.',
-                style: AppTypography.verveSubtitle(context),
+                'سيظهر سؤالك للشيخ في شاشة الدرس دون اسمك أو أي بيانات شخصية.',
+                style: AppTypography.font(
+                  fontSize: 12.2,
+                  height: 1.45,
+                  color: textSecondary,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: questionCtrl,
-                maxLines: 4,
-                decoration: InputDecoration(
-                  hintText: 'اكتب سؤالك بوضوح وإيجاز هنا...',
-                  filled: true,
-                  fillColor: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white10
-                      : const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                maxLines: 3,
+                maxLength: 250,
+                style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                decoration: adminInputDecoration(
+                  ctx,
+                  label: 'سؤالك',
+                  hint: 'اكتب سؤالك هنا بوضوح وإيجاز...',
                 ),
               ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'متبقي $remainingQuestions أسئلة متاحة لهذا الدرس',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: primaryColor,
-                    fontWeight: FontWeight.bold,
-                  ),
+              const SizedBox(height: 4),
+              Text(
+                'الأسئلة المتبقية المتاحة لهذا الدرس: $remainingQuestions من ${ev.maxQuestions}',
+                style: AppTypography.font(
+                  fontSize: 11.8,
+                  color: primaryColor,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],
@@ -287,13 +422,22 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(
+                'إلغاء',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
             ),
-            ElevatedButton(
+            ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
+                elevation: 0,
                 shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               ),
               onPressed: () {
                 final text = questionCtrl.text.trim();
@@ -303,13 +447,21 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: const Text(
-                      'تم إرسال سؤالك للشيخ بنجاح وستتم إجابته أثناء الدرس ✨',
+                      'تم إرسال سؤالك بنجاح، سيظهر للشيخ عند بدء الدرس',
                     ),
-                    backgroundColor: AppColors.emeraldPrimary,
+                    backgroundColor: primaryColor,
                   ),
                 );
               },
-              child: const Text('إرسال السؤال'),
+              icon: const Icon(Icons.send_rounded, size: 16),
+              label: Text(
+                'إرسال السؤال',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ],
         );
@@ -317,47 +469,212 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
   }
 
+  void _handleAnnounceLesson({
+    required BuildContext context,
+    required DataService data,
+    required ActiveSession? effectiveSheikhSession,
+    required ActiveSession? effectiveAdminSession,
+  }) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
+
+    void openSheikhScanner() {
+      showDialog(
+        context: context,
+        builder: (ctx) => UniversalQrScannerDialog(
+          title: 'اعتماد الشيخ لإعلان درس عام',
+          hintText: 'امسح باركود بطاقة الشيخ الخاصة بك للبدء في إعلان دروسك العامة',
+          onCodeScanned: (code) async {
+            Navigator.pop(ctx);
+            final verified = await data.verifyCode(code);
+            if (verified != null && data.branchOfSession(verified) == 'female') {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('إعلان الدروس العامة من هذه الشاشة غير متاح للقسم النسائي.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            } else if (verified != null) {
+              if (verified.role == 'sheikh') {
+                if (context.mounted) {
+                  DiscoverEventDialog.showSheikhAddPublicEventModal(context, data, verified);
+                }
+              } else if (verified.role == 'mosque_admin') {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('هذا الباركود لمدير مسجد. تم فتح نافذة الإعلان لإدارة المسجد.'),
+                      backgroundColor: primaryColor,
+                    ),
+                  );
+                  DiscoverEventDialog.showAdminAddPublicEventModal(context, data, verified);
+                }
+              } else {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('عذراً، هذا الباركود غير معتمد لإعلان الدروس العامة.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
+            } else {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('رمز غير صحيح أو غير مسجل في النظام.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            }
+          },
+        ),
+      );
+    }
+
+    if (effectiveSheikhSession != null) {
+      DiscoverEventDialog.showSheikhAddPublicEventModal(context, data, effectiveSheikhSession);
+    } else if (effectiveAdminSession != null) {
+      showMihrabGlassSheet<void>(
+        context: context,
+        builder: (choiceCtx) {
+          final isDark = Theme.of(choiceCtx).brightness == Brightness.dark;
+          final textSecondary =
+              isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+          return MihrabGlassSheetContainer(
+            title: 'نوع إعلان الدرس',
+            icon: Icons.campaign_outlined,
+            body: Text(
+              'أنت مسجل حالياً بحساب إدارة المسجد. هل تود إعلان الدرس بصفتك إدارة المسجد، أم مسح باركود بطاقة الشيخ لإعلانه كشيخ؟',
+              style: AppTypography.font(
+                fontSize: 13.5,
+                height: 1.55,
+                color: textSecondary,
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: primaryColor,
+                  side: BorderSide(color: primaryColor.withValues(alpha: 0.45)),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                onPressed: () {
+                  Navigator.pop(choiceCtx);
+                  DiscoverEventDialog.showAdminAddPublicEventModal(
+                    context,
+                    data,
+                    effectiveAdminSession,
+                  );
+                },
+                child: Text(
+                  'إعلان كإدارة مسجد',
+                  style: AppTypography.font(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: primaryColor,
+                  ),
+                ),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryColor,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                ),
+                onPressed: () {
+                  Navigator.pop(choiceCtx);
+                  openSheikhScanner();
+                },
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
+                label: Text(
+                  'مسح باركود الشيخ',
+                  style: AppTypography.font(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    } else {
+      openSheikhScanner();
+    }
+  }
+
+  Future<void> _confirmDeleteUpcomingEvent(
+    BuildContext context,
+    DataService data,
+    CommunityEvent ev,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
+      context: context,
+      title: 'حذف الدرس',
+      message: 'هل أنت متأكد من حذف درس "${ev.title}"؟ لا يمكن التراجع عن هذا الإجراء.',
+      confirmLabel: 'حذف نهائياً',
+    );
+    if (confirmed == true) {
+      data.deleteCommunityEvent(ev.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
     final session = data.currentSession;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).primaryColor;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final bottomInset = isCompact ? 92.0 : 28.0;
 
     final adminSession = data.getSessionForRole('mosque_admin');
     final sheikhSession = data.getSessionForRole('sheikh');
-    final effectiveSheikhSession = (session != null && session.role == 'sheikh')
-        ? session
-        : sheikhSession;
+    final effectiveSheikhSession =
+        (session != null && session.role == 'sheikh') ? session : sheikhSession;
     final effectiveAdminSession =
-        (session != null && session.role == 'mosque_admin')
-        ? session
-        : adminSession;
+        (session != null && session.role == 'mosque_admin') ? session : adminSession;
     final canManageEvents =
         effectiveSheikhSession != null || effectiveAdminSession != null;
-    final effectiveSession = effectiveSheikhSession ?? effectiveAdminSession;
 
     // فرع المستخدم: الزائر بلا جلسة يُعامل كفرع الرجال، فلا يظهر له شيء نسائي
     final viewerBranch = data.branchOfSession(session);
     final isFemaleViewer = viewerBranch == 'female';
 
-    /// ملكية الفعالية محصورة داخل نفس الفرع: مديرة القسم النسائي لا تدير دروس
-    /// الرجال ولو تشابه الاسم أو كان المسجد الأم واحداً.
-    bool ownsEvent(CommunityEvent e) {
-      if (effectiveSession == null) return false;
+    /// هل هذا الدرس يخص الشيخ المسجّل بنفسه (لإظهار «درسك» وإدارة دروسه الخاصة فقط)؟
+    bool isOwnSheikhLesson(CommunityEvent e) {
+      if (effectiveSheikhSession == null) return false;
       if (data.branchOfMosque(e.mosqueId) != viewerBranch) return false;
-      if (effectiveSession.role == 'mosque_admin' &&
-          effectiveSession.mosqueId == e.mosqueId) {
+      if (data.branchOfSession(effectiveSheikhSession) != viewerBranch) return false;
+      if (e.involvesSheikh(
+        sheikhId: effectiveSheikhSession.sheikhId,
+        name: effectiveSheikhSession.name,
+      )) {
         return true;
       }
-      // الشيخ يدير دروسه، ومنها الدروس الجماعية التي يشارك فيها
-      if (e.involvesSheikh(sheikhId: effectiveSession.sheikhId)) {
+      return effectiveSheikhSession.mosqueId == e.mosqueId &&
+          effectiveSheikhSession.name.trim() == e.organizerName.trim();
+    }
+
+    /// ملكية الفعالية محصورة داخل نفس الفرع وتراعي جلستي الإدارة والمشيخة معاً:
+    /// فمدير المسجد الذي لديه أيضاً بطاقة شيخ محفوظة يملك صلاحية إدارة وتسجيل دروس مسجده.
+    bool ownsEvent(CommunityEvent e) {
+      if (!canManageEvents) return false;
+      if (data.branchOfMosque(e.mosqueId) != viewerBranch) return false;
+      if (effectiveAdminSession != null &&
+          data.branchOfSession(effectiveAdminSession) == viewerBranch &&
+          effectiveAdminSession.mosqueId == e.mosqueId) {
         return true;
       }
-      // مطابقة الاسم مقيَّدة بنفس المسجد حتى لا يدير شيخ درساً لشيخ آخر يشابهه اسمه
-      return effectiveSession.mosqueId == e.mosqueId &&
-          effectiveSession.name.trim() == e.organizerName.trim();
+      return isOwnSheikhLesson(e);
     }
 
     /// الدروس القادمة: النساء يرين الفعاليات العائلية (المختلطة) ودروس قسمهن،
@@ -380,39 +697,28 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       return e.targetAudience == 'male' || e.targetAudience == 'general';
     }
 
-    // بحث نشط: لا يبقى إلا ما يطابقه (عنوان الدرس أو محاضره أو مسجده أو مدينة المسجد)
+    final everyEvent = data.getCommunityEvents();
+    final now = LessonSchedule.clock();
     final searchActive = _searchQuery.isNotEmpty;
+
+    final mosquesById = <String, Mosque>{
+      for (final m in data.getMosques()) m.id: m,
+    };
+
     bool matchesSearch(CommunityEvent e) =>
         !searchActive ||
-        DiscoverSearch.matchesEvent(e, data.getMosqueById(e.mosqueId), _searchQuery);
+        DiscoverSearch.matchesEvent(e, mosquesById[e.mosqueId], _searchQuery);
 
-    final everyEvent = data.getCommunityEvents();
-    final allEvents = everyEvent
+    // ── مجالس العلم القادمة ──
+    final activeUpcomingEvents = everyEvent
         .where((e) => isUpcomingVisible(e) || ownsEvent(e))
         .where(matchesSearch)
-        .toList();
-    final archiveScope = everyEvent.where(isArchiveVisible).where(matchesSearch).toList();
-
-    // 1. تبويب الدروس القادمة أو المباشرة حصراً (تستثني المؤرشف كلياً).
-    //    درس المرة الواحدة يختفي حين ينقضي موعده، ما لم يكن تسجيله جارياً الآن؛
-    //    ويبقى لصاحبه في «إدارة دروسي العامة». المباشر أولاً ثم الأقرب موعداً.
-    final now = LessonSchedule.clock();
-    final activeUpcomingBase = allEvents
         .where((e) => e.isActive && e.eventStatus != 'archived' && LessonSchedule.isListed(e, now))
         .toList()
       ..sort((a, b) => LessonSchedule.compareBySchedule(a, b, now));
 
-    // استخراج تصنيفات الدروس المتوفرة ديناميكياً والتي تحتوي على دروس قادمة
     final Map<String, String> availableCategories = {'all': 'الكل'};
-
-    const standardCategoriesOrder = [
-      'lesson',
-      'mawlid',
-      'tajweed',
-      'dhikr_circle',
-      'general',
-    ];
-
+    const standardCategoriesOrder = ['lesson', 'mawlid', 'tajweed', 'dhikr_circle', 'general'];
     const standardCategoryLabels = {
       'lesson': 'دروس فقه وعلم',
       'mawlid': 'مجالس الصلاة على النبي ﷺ',
@@ -420,526 +726,473 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       'dhikr_circle': 'مجالس الذكر والتلاوة',
       'general': 'محاضرات عامة',
     };
-
-    // إضافة التصنيفات القياسية الموجودة بالفعل في قائمة الدروس القادمة
     for (final catKey in standardCategoriesOrder) {
-      if (activeUpcomingBase.any((e) => e.eventType == catKey)) {
+      if (activeUpcomingEvents.any((e) => e.eventType == catKey)) {
         availableCategories[catKey] = standardCategoryLabels[catKey]!;
       }
     }
-
-    // إضافة التصنيفات المخصصة أو أي أنواع أخرى تحتوي على دروس
-    for (final ev in activeUpcomingBase) {
-      if (ev.eventType == 'custom' &&
-          (ev.customTypeName?.trim().isNotEmpty ?? false)) {
-        final customName = ev.customTypeName!.trim();
-        final key = 'custom:$customName';
-        if (!availableCategories.containsKey(key)) {
-          availableCategories[key] = customName;
-        }
-      } else if (!standardCategoriesOrder.contains(ev.eventType) &&
-          ev.eventType != 'custom') {
-        if (!availableCategories.containsKey(ev.eventType)) {
-          final label = (ev.customTypeName?.trim().isNotEmpty ?? false)
+    for (final ev in activeUpcomingEvents) {
+      if (ev.eventType == 'custom' && (ev.customTypeName?.trim().isNotEmpty ?? false)) {
+        final name = ev.customTypeName!.trim();
+        availableCategories['custom:$name'] = name;
+      } else if (!standardCategoriesOrder.contains(ev.eventType) && ev.eventType != 'custom') {
+        availableCategories.putIfAbsent(
+          ev.eventType,
+          () => (ev.customTypeName?.trim().isNotEmpty ?? false)
               ? ev.customTypeName!.trim()
-              : ev.eventType;
-          availableCategories[ev.eventType] = label;
-        }
+              : ev.eventType,
+        );
       }
     }
-
-    // التأكد من أن الفلتر المحدد حالياً لا يزال متوفراً، وإلا العودة لـ 'all'
     if (!availableCategories.containsKey(_selectedFilter)) {
       _selectedFilter = 'all';
     }
 
-    final upcomingEvents = activeUpcomingBase.where((e) {
+    final upcomingEvents = activeUpcomingEvents.where((e) {
       if (_selectedFilter == 'all') return true;
       if (_selectedFilter.startsWith('custom:')) {
-        final cat = _selectedFilter.substring(7);
-        return e.eventType == 'custom' && e.customTypeName?.trim() == cat;
+        return e.eventType == 'custom' &&
+            e.customTypeName?.trim() == _selectedFilter.substring(7);
       }
       return e.eventType == _selectedFilter;
     }).toList();
 
-    // 2. تبويب الأرشيف للتسجيلات الصوتية
-    final searchQuery = _archiveSearchCtrl.text.trim().toLowerCase();
-    final archivedBase = archiveScope.where((e) {
-      // الأرشيف يظهر دائماً بصرف النظر عن isActive — isActive لا تؤثر على المؤرشف
-      final isArchived = e.eventStatus == 'archived' || e.hasAudio;
-      if (!isArchived) return false;
-
-      // فلترة حسب الشيخ
-      if (_selectedArchiveSheikh != 'all' &&
-          e.organizerName.trim() != _selectedArchiveSheikh) {
-        return false;
-      }
-
-      // فلترة حسب المسجد
-      if (_selectedArchiveMosque != 'all' &&
-          e.mosqueId != _selectedArchiveMosque) {
-        return false;
-      }
-
-      if (searchQuery.isNotEmpty) {
-        final matchTitle = e.title.toLowerCase().contains(searchQuery);
-        final matchDesc = e.description.toLowerCase().contains(searchQuery);
-        return matchTitle || matchDesc;
-      }
-
-      return true;
-    }).toList();
-
-    // العدد يُحسب قبل الفلتر نفسه كي يبقى ثابتاً على الشريحة
-    final archiveAudioCount = archivedBase.where((e) => e.hasAudio).length;
-
-    // فلترة حسب وجود تسجيل صوتي (صوت / الكل)
-    final archivedEvents = archivedBase
-        .where((e) => _archiveMediaFilter != 'audio' || e.hasAudio)
+    // ── الدروس المسجلة (بلا أي بحث نصي — فرز وتصفية منظمة فقط) ──
+    final archivedAll = everyEvent
+        .where(isArchiveVisible)
+        .where((e) => e.eventStatus == 'archived' || e.hasAudio)
         .toList();
 
-    // فرز القائمة
-    archivedEvents.sort((a, b) {
-      if (_archiveSortType == 'newest') {
-        return b.eventDateTime.compareTo(a.eventDateTime);
-      } else if (_archiveSortType == 'oldest') {
-        return a.eventDateTime.compareTo(b.eventDateTime);
-      } else if (_archiveSortType == 'sheikh') {
-        return a.organizerName.compareTo(b.organizerName);
-      } else if (_archiveSortType == 'mosque') {
-        final mosqueA = data.getMosqueById(a.mosqueId)?.name ?? '';
-        final mosqueB = data.getMosqueById(b.mosqueId)?.name ?? '';
-        return mosqueA.compareTo(mosqueB);
-      }
-      return 0;
-    });
-
-    final archiveSheikhNames = archiveScope
-        .where((e) => e.isActive && (e.eventStatus == 'archived' || e.hasAudio))
+    final archiveSheikhNames = archivedAll
         .map((e) => e.organizerName.trim())
         .where((name) => name.isNotEmpty)
         .toSet()
         .toList();
 
-    final archiveMosqueIds = archiveScope
-        .where((e) => e.isActive && (e.eventStatus == 'archived' || e.hasAudio))
-        .map((e) => e.mosqueId)
-        .toSet()
-        .toList();
+    final archiveMosquesMap = <String, String>{};
+    for (final e in archivedAll) {
+      if (e.mosqueId.isNotEmpty) {
+        archiveMosquesMap[e.mosqueId] = mosquesById[e.mosqueId]?.name ?? 'مسجد';
+      }
+    }
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        await data.syncWithSupabase();
-        await data.refreshDiscoverEvents(
-          latitude: _currentPosition?.latitude,
-          longitude: _currentPosition?.longitude,
-        );
-      },
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Column(
+    final archivedBase = archivedAll.where((e) {
+      if (_selectedArchiveSheikh != 'all' &&
+          e.organizerName.trim() != _selectedArchiveSheikh) {
+        return false;
+      }
+      if (_selectedArchiveMosque != 'all' && e.mosqueId != _selectedArchiveMosque) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final archiveAudioCount = archivedBase.where((e) => e.hasAudio).length;
+
+    final archivedEvents = archivedBase
+        .where((e) => _archiveMediaFilter != 'audio' || e.hasAudio)
+        .toList()
+      ..sort((a, b) {
+        if (_archiveSortType == 'oldest') {
+          return a.eventDateTime.compareTo(b.eventDateTime);
+        }
+        return b.eventDateTime.compareTo(a.eventDateTime);
+      });
+
+    final archiveSelection = ArchiveFilterSelection(
+      mediaFilter: _archiveMediaFilter,
+      sheikh: _selectedArchiveSheikh,
+      mosqueId: _selectedArchiveMosque,
+      sortType: _archiveSortType,
+    );
+
+    String archiveFilterSummary() {
+      final parts = <String>[];
+      if (_archiveMediaFilter == 'audio') parts.add('صوت فقط');
+      if (_selectedArchiveSheikh != 'all') parts.add(_selectedArchiveSheikh);
+      if (_selectedArchiveMosque != 'all') {
+        parts.add(archiveMosquesMap[_selectedArchiveMosque] ?? 'مسجد محدد');
+      }
+      if (_archiveSortType == 'oldest') parts.add('الأقدم أولاً');
+      return parts.join(' • ');
+    }
+
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.95, 1.2);
+    // ارتفاع أدنى موحّد للرؤوس الثلاثة حتى تبقى القبة المسطحة في مكانها تماماً (0px إزاحة) عند التبديل
+    final headerMinHeight = 112.0 * textScale;
+
+    Widget buildLessonsHeader() => Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: EdgeInsets.all(
-                MediaQuery.of(context).size.width < 600 ? 14 : 24,
+            // العنوان وسطر وصف مختصر على ظهر الشاشة مباشرة ليتجانس مع باقي الصفحات
+            Text(
+              'مجالس العلم العامة',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                height: 1.25,
+                color: isDark ? Colors.white : AppColors.lightTextPrimary,
               ),
-              decoration: BoxDecoration(
-                gradient: AppColors.sunsetTwilightGradient,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: AppShadows.heroBanner,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'مواعيد الدروس والمجالس الشرعية في المساجد.',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 12.5,
+                height: 1.4,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.78)
+                    : AppColors.lightTextSecondary,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 10,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(AppRadius.rPill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+            ),
+            const SizedBox(height: 10),
+
+            // صف أزرار البحث والفرز وإعلان درس وإدارة دروسي تحت العنوان بأيقوناتها السابقة
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TapRegion(
+                  groupId: 'discoverSearchGroup',
+                  child: _ToolbarIconPill(
+                    key: const ValueKey('discoverSearchToggle'),
+                    tooltip: 'بحث في المجالس',
+                    highlighted: _searchOpen || searchActive,
+                    onTap: _toggleSearch,
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+                _ToolbarIconPill(
+                  key: const ValueKey('discoverFilterButton'),
+                  tooltip: 'فرز حسب نوع الدرس',
+                  highlighted: _selectedFilter != 'all',
+                  showDot: _selectedFilter != 'all',
+                  onTap: () async {
+                    final picked = await showLessonsCategoryFilterSheet(
+                      context: context,
+                      categories: availableCategories,
+                      selectedKey: _selectedFilter,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _selectedFilter = picked);
+                    }
+                  },
+                  child: Icon(
+                    Icons.filter_list_rounded,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                if (!data.isWomenMode)
+                  _ToolbarActionChip(
+                    key: const ValueKey('announceLessonButton'),
+                    label: 'إعلان درس',
+                    icon: Icons.add_rounded,
+                    highlighted: true,
+                    onTap: () => _handleAnnounceLesson(
+                      context: context,
+                      data: data,
+                      effectiveSheikhSession: effectiveSheikhSession,
+                      effectiveAdminSession: effectiveAdminSession,
+                    ),
+                  ),
+                if (effectiveSheikhSession != null)
+                  _ToolbarActionChip(
+                    key: const ValueKey('manageMyLessonsButton'),
+                    label: 'إدارة دروسي',
+                    icon: Icons.settings_outlined,
+                    onTap: () => DiscoverEventDialog.showManagementModal(
+                      context,
+                      data,
+                      effectiveSheikhSession,
+                    ),
+                  ),
+              ],
+            ),
+
+            // شريط البحث يظهر أسفل الأزرار عند النقر على أيقونة البحث، ويختفي عند النقر خارجه وهو فارغ
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: (_searchOpen || searchActive)
+                  ? TapRegion(
+                      groupId: 'discoverSearchGroup',
+                      onTapOutside: (_) => _collapseSearchIfEmpty(),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Icon(
-                              Icons.auto_awesome,
-                              color: AppColors.goldBright,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'البوابة العلمية العامة',
-                                style: AppTypography.font(
-                                  color: AppColors.goldBright,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
+                            TextField(
+                              key: const ValueKey('discoverSearchField'),
+                              controller: _searchCtrl,
+                              focusNode: _searchFocus,
+                              onChanged: _onSearchChanged,
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                hintText: 'ابحث عن مسجد أو مدينة أو درس (مثل: حلب)',
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 20,
+                                  color: theme.colorScheme.primary,
                                 ),
-                                overflow: TextOverflow.ellipsis,
+                                suffixIcon: _searchCtrl.text.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear_rounded, size: 18),
+                                        tooltip: 'مسح البحث',
+                                        onPressed: _clearSearch,
+                                      )
+                                    : null,
+                                filled: true,
+                                fillColor: MihrabGlass.cardFill(context),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide(
+                                    color: MihrabGlass.glowingBorder(context),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide(
+                                    color: MihrabGlass.glowingBorder(context),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide(
+                                    color: theme.colorScheme.primary,
+                                    width: 1.6,
+                                  ),
+                                ),
                               ),
                             ),
+                            if (_searching)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 6),
+                                child: LinearProgressIndicator(minHeight: 2),
+                              )
+                            else if (_searchFailed)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'تعذّر البحث في السحابة الآن؛ تُعرض النتائج المتاحة على جهازك.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.orange.shade800,
+                                  ),
+                                ),
+                              )
+                            else if (searchActive)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'نتائج البحث عن «$_searchQuery»',
+                                  style: AppTypography.font(
+                                    fontSize: 12,
+                                    color: isDark ? Colors.white70 : Colors.black54,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (canManageEvents && effectiveSession != null)
-                            ElevatedButton.icon(
-                              onPressed: () =>
-                                  DiscoverEventDialog.showManagementModal(
-                                    context,
-                                    data,
-                                    effectiveSession,
-                                  ),
-                              icon: const Icon(
-                                Icons.settings_outlined,
-                                size: 16,
-                              ),
-                              label: Text(
-                                'إدارة دروسي العامة',
-                                style: AppTypography.buttonText(),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.2,
-                                ),
-                                foregroundColor: Colors.white,
-                                shape: const StadiumBorder(),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                side: const BorderSide(color: Colors.white30),
-                              ),
-                            ),
-                          if (!data.isWomenMode)
-                          ElevatedButton.icon(
-                            onPressed: () {
-                              void openSheikhScanner() {
-                                showDialog(
-                                  context: context,
-                                  builder: (ctx) => UniversalQrScannerDialog(
-                                    title: 'اعتماد الشيخ لإعلان درس عام',
-                                    hintText:
-                                        'امسح باركود بطاقة الشيخ الخاصة بك للبدء في إعلان دروسك العامة',
-                                    onCodeScanned: (code) async {
-                                      Navigator.pop(ctx);
-                                      final verified = await data.verifyCode(
-                                        code,
-                                      );
-                                      if (verified != null &&
-                                          data.branchOfSession(verified) == 'female') {
-                                        // رمز من قسم نسائي: لا إعلان درس عام من هذه الشاشة
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'إعلان الدروس العامة من هذه الشاشة غير متاح للقسم النسائي.',
-                                              ),
-                                              backgroundColor: Colors.red,
-                                            ),
-                                          );
-                                        }
-                                      } else if (verified != null) {
-                                        if (verified.role == 'sheikh') {
-                                          if (context.mounted) {
-                                            DiscoverEventDialog.showSheikhAddPublicEventModal(
-                                              context,
-                                              data,
-                                              verified,
-                                            );
-                                          }
-                                        } else if (verified.role ==
-                                            'mosque_admin') {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: const Text(
-                                                  'هذا الباركود لمدير مسجد. تم فتح نافذة الإعلان لإدارة المسجد.',
-                                                ),
-                                                backgroundColor: primaryColor,
-                                              ),
-                                            );
-                                            DiscoverEventDialog.showAdminAddPublicEventModal(
-                                              context,
-                                              data,
-                                              verified,
-                                            );
-                                          }
-                                        } else {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'عذراً، هذا الباركود غير معتمد لإعلان الدروس العامة.',
-                                                ),
-                                                backgroundColor: Colors.red,
-                                              ),
-                                            );
-                                          }
-                                        }
-                                      } else {
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'رمز غير صحيح أو غير مسجل في النظام.',
-                                              ),
-                                              backgroundColor: Colors.red,
-                                            ),
-                                          );
-                                        }
-                                      }
-                                    },
-                                  ),
-                                );
-                              }
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        );
 
-                              if (effectiveSheikhSession != null) {
-                                DiscoverEventDialog.showSheikhAddPublicEventModal(
-                                  context,
-                                  data,
-                                  effectiveSheikhSession,
-                                );
-                              } else if (effectiveAdminSession != null) {
-                                showDialog(
-                                  context: context,
-                                  builder: (choiceCtx) => AlertDialog(
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    title: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.help_outline,
-                                          color: AppColors.goldDark,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Text('نوع إعلان الدرس'),
-                                      ],
-                                    ),
-                                    content: const Text(
-                                      'أنت مسجل حالياً بحساب إدارة المسجد. هل تود إعلان الدرس بصفتك إدارة المسجد، أم تصوير باركود بطاقة الشيخ لإعلانه كشيخ؟',
-                                      style: TextStyle(fontSize: 13.5),
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () {
-                                          Navigator.pop(choiceCtx);
-                                          DiscoverEventDialog.showAdminAddPublicEventModal(
-                                            context,
-                                            data,
-                                            effectiveAdminSession,
-                                          );
-                                        },
-                                        child: const Text('إعلان كإدارة مسجد'),
-                                      ),
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: primaryColor,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.pop(choiceCtx);
-                                          openSheikhScanner();
-                                        },
-                                        icon: const Icon(
-                                          Icons.qr_code_scanner,
-                                          size: 16,
-                                        ),
-                                        label: const Text('مسح باركود الشيخ'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              } else {
-                                openSheikhScanner();
-                              }
-                            },
-                            icon: const Icon(Icons.add, size: 16),
-                            label: Text(
-                              'إعلان درس عام',
-                              style: AppTypography.buttonText(),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: primaryColor,
-                              foregroundColor: Colors.white,
-                              shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+    Widget buildArchiveHeader() => Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                _ToolbarIconPill(
+                  key: const ValueKey('archiveFilterButton'),
+                  tooltip: 'فرز الدروس المسجلة',
+                  highlighted: archiveSelection.activeCount > 0,
+                  showDot: archiveSelection.activeCount > 0,
+                  onTap: () async {
+                    final result = await showArchiveFilterSheet(
+                      context: context,
+                      current: archiveSelection,
+                      totalCount: archivedBase.length,
+                      audioCount: archiveAudioCount,
+                      sheikhNames: archiveSheikhNames,
+                      mosquesById: archiveMosquesMap,
+                    );
+                    if (result != null && mounted) {
+                      setState(() {
+                        _archiveMediaFilter = result.mediaFilter;
+                        _selectedArchiveSheikh = result.sheikh;
+                        _selectedArchiveMosque = result.mosqueId;
+                        _archiveSortType = result.sortType;
+                      });
+                    }
+                  },
+                  child: Icon(
+                    Icons.filter_list_rounded,
+                    size: 20,
+                    color: theme.colorScheme.primary,
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'منصة الدروس ومجالس العلم في المساجد',
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'الدروس المسجلة',
                     style: AppTypography.font(
-                      color: Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold,
-                      height: 1.25,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : AppColors.lightTextPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'تصفح مواعيد مجالس العلم المباشرة، شارك بأسئلتك ، أو استمع للتسجيلات الصوتية في مكتبة الدروس.',
-                    style: AppTypography.bodyRegular(
-                      context,
-                      color: const Color(0xFFF9EAE1),
-                      fontSize: 13.5,
-                    ),
-                  ),
-                ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Text(
+              'تسجيلات مجالس العلم للاستماع والمراجعة في أي وقت.',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 12.5,
+                height: 1.4,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.78)
+                    : AppColors.lightTextSecondary,
               ),
             ),
-            const SizedBox(height: 18),
+          ],
+        );
 
-            // خانة البحث: مسجد أو مدينة أو درس. للمجالس والمكتبة؛ وللتبرع خانته الخاصة.
-            if (_activeMainTab != 'donations') ...[
-              TextField(
-                key: const ValueKey('discoverSearchField'),
-                controller: _searchCtrl,
-                onChanged: _onSearchChanged,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'ابحث عن مسجد أو مدينة أو درس (مثل: حلب)',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
-                          tooltip: 'مسح البحث',
-                          onPressed: _clearSearch,
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: isDark ? AppColors.darkCard : const Color(0xFFF1F5F9),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              if (_searching)
-                const Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: LinearProgressIndicator(minHeight: 2),
-                )
-              else if (_searchFailed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'تعذّر البحث في السحابة الآن؛ تُعرض النتائج المتاحة على جهازك.',
-                    style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
-                  ),
-                )
-              else if (searchActive)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'نتائج البحث عن «$_searchQuery»',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.white70 : Colors.black54,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 12),
-            ],
+    Widget buildDonationsHeader() => MosqueDonationsHeader(
+          controller: _donationSearchCtrl,
+          focusNode: _donationSearchFocus,
+          isOpen: _donationSearchOpen,
+          query: _donationSearchQuery,
+          searching: _donationSearching,
+          searchFailed: _donationSearchFailed,
+          onToggleSearch: _toggleDonationSearch,
+          onClearSearch: () {
+            _donationSearchCtrl.clear();
+            _collapseDonationSearchIfEmpty();
+          },
+          onCollapseSearch: _collapseDonationSearchIfEmpty,
+        );
 
-            // محول التبويبات الرئيسي (المجتمع والمكتبة الإسلامية)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    _buildMainTabButton(
-                      id: 'upcoming',
-                      label: 'مجالس العلم (${upcomingEvents.length})',
-                      icon: Icons.event_available,
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 4),
-                    _buildMainTabButton(
-                      id: 'archive',
-                      label: 'مكتبة الدروس (${archivedBase.length})',
-                      icon: Icons.podcasts_rounded,
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 4),
-                    _buildMainTabButton(
-                      id: 'donations',
-                      label: 'التبرع للمساجد 🤝',
-                      icon: Icons.volunteer_activism_rounded,
-                      isDark: isDark,
-                    ),
-                    // const SizedBox(width: 4),
-                    // _buildMainTabButton(
-                    //   id: 'media',
-                    //   label: 'المحتوى الإسلامي 🎬',
-                    //   icon: Icons.play_circle_fill_rounded,
-                    //   isDark: isDark,
-                    // ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // ==================== تبويب الدروس القادمة فقط ====================
-            if (_activeMainTab == 'upcoming') ...[
-              if (availableCategories.length > 1) ...[
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+    // الهيدر العلوي المتدرّج الثابت فوق القبة: ينزلق محتواه ويتلاشى بنعومة مع التبديل
+    Widget buildTopHeader() => Container(
+          decoration: MihrabGlass.pageTopGradient(context),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: AlignmentDirectional.centerStart,
                     children: [
-                      for (int i = 0; i < availableCategories.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        _buildFilterChip(
-                          availableCategories.values.elementAt(i),
-                          availableCategories.keys.elementAt(i),
-                        ),
-                      ],
+                      ...previousChildren,
+                      if (currentChild != null) currentChild,
                     ],
                   ),
+                  transitionBuilder: (child, animation) {
+                    final isIncoming = child.key == ValueKey<int>(_currentPage);
+                    // في RTL: الانتقال لصفحة أكبر (0 -> 1 -> 2) يدخل من اليسار (-x) ويخرج نحو اليمين (+x)
+                    final dir = _currentPage >= _previousPage ? -1.0 : 1.0;
+                    final beginOffset = isIncoming
+                        ? Offset(dir * 0.14, 0)
+                        : Offset(-dir * 0.14, 0);
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: beginOffset,
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: ValueKey<int>(_currentPage),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: headerMinHeight),
+                      child: switch (_currentPage) {
+                        1 => buildArchiveHeader(),
+                        2 => buildDonationsHeader(),
+                        _ => buildLessonsHeader(),
+                      },
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 16),
-              ],
+              ),
+            ),
+          ),
+        );
 
-              upcomingEvents.isEmpty
+    // شريط القبة المسطحة الواحد الثابت في مكانه (تنزلق إضاءته بنعومة لحظية مع _pageController)
+    Widget buildStationaryDome() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: AnimatedBuilder(
+                animation: _pageController,
+                builder: (context, _) => DiscoverDomeTabs(
+                  pageProgress: _currentPageProgress(),
+                  upcomingCount: activeUpcomingEvents.length,
+                  archiveCount: archivedAll.length,
+                  onSelect: _goToPage,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    Widget buildLessonsListContent() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // نص يبيّن الفرز الحالي فوق الدروس إن اختار المستخدم نوعاً معيناً
+            if (_selectedFilter != 'all')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: _ActiveFilterBanner(
+                  label:
+                      'معروض حسب: ${LessonCardFormatting.cleanCategoryLabel(availableCategories[_selectedFilter] ?? '')}',
+                  onClear: () => setState(() => _selectedFilter = 'all'),
+                ),
+              ),
+
+            // قائمة كروت الدروس الجديدة
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset),
+              child: upcomingEvents.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(36),
@@ -947,1329 +1200,339 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           searchActive
                               ? 'لا توجد مجالس تطابق «$_searchQuery»'
                               : 'لا توجد مجالس قادمة حالياً',
-                          style: AppTypography.verveSubtitle(context),
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: upcomingEvents.length,
-                      separatorBuilder: (_, __) => Divider(
-                        height: 1,
-                        thickness: 0.8,
-                        color: dividerColor,
-                      ),
-                      itemBuilder: (context, idx) {
-                        final ev = upcomingEvents[idx];
-                        final mosque = data
-                            .getMosques()
-                            .where((m) => m.id == ev.mosqueId)
-                            .firstOrNull;
-
-                        final isLive = LessonSchedule.isLive(ev, now);
-                        // انتهى ويبقى ظاهراً لبقية يومه: لا «أنوي الحضور» ولا أسئلة
-                        final isPast = !isLive && LessonSchedule.hasEnded(ev, now);
-                        final nextSession = LessonSchedule.sessionLabel(ev, now);
-                        final isCutoff = !LessonSchedule.questionsOpen(ev, now);
-                        final questions = data.getCurrentEventQuestions(ev);
-                        final remainingQ = ev.maxQuestions - questions.length;
-                        final isManager = canManageEvents && ownsEvent(ev);
-                        // القسم النسائي يدير دروسه لكنه لا يسجّل ولا يؤرشف أبداً
-                        final canRecordLesson =
-                            isManager && data.canRecordArchive;
-
-                        // جلب بيانات الشيخ لصورته الشخصية
-                        final sheikh = ev.sheikhId != null
-                            ? data
-                                  .getSheikhs()
-                                  .where((s) => s.id == ev.sheikhId)
-                                  .firstOrNull
-                            : null;
-
-                        return LayoutBuilder(
-                          builder: (context, constraints) {
-                            final isNarrow = constraints.maxWidth < 600;
-
-                            final avatarWidget = AppUserAvatar(
-                              name: ev.organizerName,
-                              imageUrl: sheikh?.profileImageUrl,
-                              role: 'sheikh',
-                              radius: 22,
-                            );
-
-                            final titleInfoWidget = Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        ev.title,
-                                        style: AppTypography.verveTitle(
-                                          context,
-                                        ),
-                                      ),
-                                    ),
-                                    if (ev.isGroupLesson) ...[
-                                      const GroupLessonBadge(),
-                                      const SizedBox(width: 6),
-                                    ],
-                                    if (isLive)
-                                      const UnifiedBadge(
-                                        label: 'مباشر الآن 🔴',
-                                        backgroundColor: Color(0xFFFEE2E2),
-                                        textColor: Colors.red,
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${ev.isGroupLesson ? 'المحاضرون' : 'المحاضر'}: ${ev.organizerName} • ${mosque?.name ?? "المسجد"}${mosque?.city != null ? " (${mosque!.city})" : ""}',
-                                  style: AppTypography.verveSubtitle(context),
-                                ),
-                                if (ev.description.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    ev.description,
-                                    style: AppTypography.bodyRegular(
-                                      context,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    UnifiedBadge(
-                                      label: ev.displayCategory,
-                                      backgroundColor: AppColors.gold
-                                          .withValues(alpha: 0.15),
-                                      textColor: AppColors.goldDark,
-                                    ),
-                                    // القاعدة (كل السبت • بعد العصر)، ثم موعد الجلسة القادمة
-                                    // محسوباً. درس المرة الواحدة بوقت محدد يكفيه موعده.
-                                    if (ev.isRecurring ||
-                                        ev.timingType == 'prayer_linked' ||
-                                        nextSession == null)
-                                      UnifiedBadge(
-                                        label: ev.timingDescription,
-                                        backgroundColor: AppColors
-                                            .terracottaPrimary
-                                            .withValues(alpha: 0.1),
-                                        textColor: AppColors.terracottaPrimary,
-                                      ),
-                                    if (nextSession != null)
-                                      UnifiedBadge(
-                                        key: ValueKey('nextSession-${ev.id}'),
-                                        label: ev.isRecurring &&
-                                                !nextSession.startsWith('جارٍ')
-                                            ? 'القادم: $nextSession'
-                                            : nextSession,
-                                        icon: isPast
-                                            ? Icons.history_rounded
-                                            : Icons.event_rounded,
-                                        backgroundColor: isPast
-                                            ? Colors.grey.withValues(alpha: 0.15)
-                                            : AppColors.terracottaPrimary
-                                                .withValues(alpha: 0.1),
-                                        textColor: isPast
-                                            ? (isDark
-                                                ? Colors.white70
-                                                : Colors.black54)
-                                            : AppColors.terracottaPrimary,
-                                      ),
-                                    Builder(
-                                      builder: (context) {
-                                        double? dist = ev.distanceMeters;
-                                        if (dist == null &&
-                                            _currentPosition != null) {
-                                          dist = Geolocator.distanceBetween(
-                                            _currentPosition!.latitude,
-                                            _currentPosition!.longitude,
-                                            ev.latitude,
-                                            ev.longitude,
-                                          );
-                                          ev.distanceMeters = dist;
-                                        }
-                                        if (dist != null) {
-                                          return UnifiedBadge(
-                                            label:
-                                                'يبعد ${(dist / 1000).toStringAsFixed(1)} كم 📍',
-                                            backgroundColor: isDark
-                                                ? Colors.white10
-                                                : const Color(0xFFF1F5F9),
-                                            textColor: isDark
-                                                ? Colors.white70
-                                                : AppColors.obsidianEspresso,
-                                          );
-                                        }
-                                        return const SizedBox.shrink();
-                                      },
-                                    ),
-                                    UnifiedBadge(
-                                      label:
-                                          '${ev.attendanceCount} مهتمون للحضور',
-                                      backgroundColor: AppColors.emeraldPrimary
-                                          .withValues(alpha: 0.1),
-                                      textColor: AppColors.emeraldPrimary,
-                                      icon: Icons.people_outline,
-                                    ),
-                                  ],
-                                ),
-                                if (ev.isQaEnabled && !isManager) ...[
-                                  const SizedBox(height: 10),
-                                  if (isPast)
-                                    const Text(
-                                      '🔒 انتهى الدرس فأُغلق باب الأسئلة',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  else if (isCutoff)
-                                    const Text(
-                                      '🔒 تم إغلاق باب استقبال الأسئلة (قبل الدرس بنصف ساعة)',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  else if (remainingQ <= 0)
-                                    const Text(
-                                      '🔒 اكتمل الحد الأقصى للأسئلة المتاحة لهذا المجلس',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.orange,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  else
-                                    ElevatedButton.icon(
-                                      onPressed: () => _showAskQuestionDialog(
-                                        context,
-                                        ev,
-                                        data,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.help_outline_rounded,
-                                        size: 15,
-                                      ),
-                                      label: Text(
-                                        'طرح سؤال مجهول للشيخ (متبقي $remainingQ)',
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFF0284C7,
-                                        ),
-                                        foregroundColor: Colors.white,
-                                        shape: const StadiumBorder(),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 6,
-                                        ),
-                                        elevation: 0,
-                                      ),
-                                    ),
-                                ],
-                              ],
-                            );
-
-                            final actionButtonsWidget = Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              alignment: isNarrow
-                                  ? WrapAlignment.start
-                                  : WrapAlignment.end,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (!isManager && !isPast)
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      backgroundColor: ev.hasTapped
-                                          ? AppColors.terracottaPrimary
-                                          : Colors.transparent,
-                                      side: BorderSide(
-                                        color: ev.hasTapped
-                                            ? AppColors.terracottaPrimary
-                                            : (isDark
-                                                  ? Colors.white24
-                                                  : Colors.black26),
-                                      ),
-                                      shape: const StadiumBorder(),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onPressed: () => data.tapAttendance(ev.id),
-                                    icon: Icon(
-                                      ev.hasTapped
-                                          ? Icons.check_circle
-                                          : Icons.touch_app,
-                                      size: 14,
-                                      color: ev.hasTapped
-                                          ? Colors.white
-                                          : (isDark
-                                                ? Colors.white70
-                                                : AppColors.obsidianEspresso),
-                                    ),
-                                    label: Text(
-                                      ev.hasTapped
-                                          ? 'مسجل حضور'
-                                          : 'أنوي الحضور',
-                                      style: AppTypography.buttonText(
-                                        color: ev.hasTapped
-                                            ? Colors.white
-                                            : (isDark
-                                                  ? Colors.white70
-                                                  : AppColors.obsidianEspresso),
-                                      ),
-                                    ),
-                                  ),
-                                if (isManager &&
-                                    ev.eventStatus != 'archived') ...[
-                                  if (canRecordLesson)
-                                    // نصفان في زر واحد: تسجيل من هذا الهاتف، أو رفع ملف
-                                    // صوتي سُجّل بجهاز آخر
-                                    LessonRecordSplitButton(
-                                      isLive: isLive,
-                                      onRecord: () async {
-                                        await Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                SheikhLiveLessonScreen(
-                                                  event: ev,
-                                                ),
-                                          ),
-                                        );
-                                        if (context.mounted) setState(() {});
-                                      },
-                                      onImport: () => LessonAudioImportFlow.start(
-                                        context,
-                                        data,
-                                        ev,
-                                      ),
-                                    ),
-                                  IconButton(
-                                    tooltip: 'تعديل',
-                                    icon: Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
-                                      color: AppColors.goldDark,
-                                    ),
-                                    onPressed: () =>
-                                        DiscoverEventDialog.showEditPublicEventModal(
-                                          context,
-                                          data,
-                                          ev,
-                                        ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'حذف',
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 18,
-                                      color: Colors.redAccent,
-                                    ),
-                                    onPressed: () => showDialog(
-                                      context: context,
-                                      builder: (ctx) => AlertDialog(
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            18,
-                                          ),
-                                        ),
-                                        title: const Row(
-                                          children: [
-                                            Icon(
-                                              Icons.warning_amber_rounded,
-                                              color: Colors.redAccent,
-                                            ),
-                                            SizedBox(width: 8),
-                                            Text(
-                                              'تأكيد الحذف',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        content: Text(
-                                          'هل أنت متأكد من حذف درس "${ev.title}"؟\nلا يمكن التراجع عن هذا الإجراء.',
-                                          style: const TextStyle(
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(ctx),
-                                            child: const Text('إلغاء'),
-                                          ),
-                                          ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.redAccent,
-                                              foregroundColor: Colors.white,
-                                              shape: const StadiumBorder(),
-                                            ),
-                                            onPressed: () {
-                                              Navigator.pop(ctx);
-                                              data.deleteCommunityEvent(ev.id);
-                                            },
-                                            child: const Text(
-                                              'حذف نهائياً',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            );
-
-                            if (isNarrow) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                  horizontal: 4,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        avatarWidget,
-                                        const SizedBox(width: 12),
-                                        Expanded(child: titleInfoWidget),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    actionButtonsWidget,
-                                  ],
-                                ),
-                              );
-                            }
-
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 18,
-                                horizontal: 8,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  SizedBox(width: 50, child: avatarWidget),
-                                  const SizedBox(width: 14),
-                                  Expanded(child: titleInfoWidget),
-                                  const SizedBox(width: 12),
-                                  actionButtonsWidget,
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-            ],
-
-            // ==================== تبويب الأرشيف الصوتي المستقل تماماً ====================
-            if (_activeMainTab == 'archive') ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _archiveSearchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: 'ابحث باسم الدرس أو محاوره...',
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        suffixIcon: _archiveSearchCtrl.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _archiveSearchCtrl.clear();
-                                  setState(() {});
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: isDark
-                            ? AppColors.darkCard
-                            : const Color(0xFFF1F5F9),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // فلتر نوع التسجيل: صوت أو الكل
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.perm_media_outlined,
-                      size: 18,
-                      color: AppColors.emeraldPrimary,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildMediaChip(
-                      label: 'الكل',
-                      icon: Icons.apps_rounded,
-                      value: 'all',
-                      count: archivedBase.length,
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildMediaChip(
-                      label: 'صوت',
-                      icon: Icons.headphones_rounded,
-                      value: 'audio',
-                      count: archiveAudioCount,
-                      isDark: isDark,
-                    ),
-                  ],
-                ),
-              ),
-
-              if (archiveSheikhNames.isNotEmpty ||
-                  archiveMosqueIds.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                // فلاتر الشيوخ
-                if (archiveSheikhNames.isNotEmpty)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.person_search_rounded,
-                          size: 18,
-                          color: AppColors.goldDark,
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('جميع الشيوخ'),
-                          selected: _selectedArchiveSheikh == 'all',
-                          selectedColor: AppColors.terracottaPrimary,
-                          labelStyle: TextStyle(
-                            color: _selectedArchiveSheikh == 'all'
-                                ? Colors.white
-                                : (isDark ? Colors.white70 : Colors.black87),
-                            fontWeight: _selectedArchiveSheikh == 'all'
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                          onSelected: (v) {
-                            if (v) {
-                              setState(() => _selectedArchiveSheikh = 'all');
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        for (final name in archiveSheikhNames) ...[
-                          ChoiceChip(
-                            label: Text(name),
-                            selected: _selectedArchiveSheikh == name,
-                            selectedColor: AppColors.terracottaPrimary,
-                            labelStyle: TextStyle(
-                              color: _selectedArchiveSheikh == name
-                                  ? Colors.white
-                                  : (isDark ? Colors.white70 : Colors.black87),
-                              fontWeight: _selectedArchiveSheikh == name
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                            onSelected: (v) {
-                              if (v) {
-                                setState(() => _selectedArchiveSheikh = name);
-                              }
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                // فلاتر المساجد
-                if (archiveMosqueIds.isNotEmpty)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.mosque_rounded,
-                          size: 18,
-                          color: AppColors.goldDark,
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('جميع المساجد'),
-                          selected: _selectedArchiveMosque == 'all',
-                          selectedColor: AppColors.terracottaPrimary,
-                          labelStyle: TextStyle(
-                            color: _selectedArchiveMosque == 'all'
-                                ? Colors.white
-                                : (isDark ? Colors.white70 : Colors.black87),
-                            fontWeight: _selectedArchiveMosque == 'all'
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                          onSelected: (v) {
-                            if (v) {
-                              setState(() => _selectedArchiveMosque = 'all');
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        for (final mId in archiveMosqueIds) ...[
-                          Builder(
-                            builder: (context) {
-                              final mName =
-                                  data.getMosqueById(mId)?.name ?? 'مسجد';
-                              return ChoiceChip(
-                                label: Text(mName),
-                                selected: _selectedArchiveMosque == mId,
-                                selectedColor: AppColors.terracottaPrimary,
-                                labelStyle: TextStyle(
-                                  color: _selectedArchiveMosque == mId
-                                      ? Colors.white
-                                      : (isDark
-                                            ? Colors.white70
-                                            : Colors.black87),
-                                  fontWeight: _selectedArchiveMosque == mId
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                ),
-                                onSelected: (v) {
-                                  if (v) {
-                                    setState(
-                                      () => _selectedArchiveMosque = mId,
-                                    );
-                                  }
-                                },
-                              );
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                // خيارات الفرز
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.sort_rounded,
-                        size: 18,
-                        color: AppColors.terracottaPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildSortChip('الأحدث 🕒', 'newest'),
-                      const SizedBox(width: 8),
-                      _buildSortChip('الأقدم ⏳', 'oldest'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
-
-              archivedEvents.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(36),
-                        child: Text(
-                          searchActive
-                              ? 'لا توجد دروس مسجّلة تطابق «$_searchQuery»'
-                              : _archiveMediaFilter == 'audio'
-                                  ? 'لا توجد تسجيلات صوتية مطابقة ضمن هذا الاختيار'
-                                  : 'لا توجد تسجيلات في مكتبة الدروس حتى الآن',
                           textAlign: TextAlign.center,
                           style: AppTypography.verveSubtitle(context),
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: archivedEvents.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 14),
-                      itemBuilder: (context, idx) {
-                        final ev = archivedEvents[idx];
-                        final isCurrentActive = _activeAudioId == ev.id;
-                        final isThisPlaying = isCurrentActive && _isPlaying;
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1180),
+                        child: MihrabResponsiveGrid(
+                          maxColumns: 2,
+                          twoColAt: 740,
+                          horizontalGap: 14,
+                          verticalGap: 12,
+                          children: [
+                            for (final ev in upcomingEvents)
+                              Builder(
+                                builder: (context) {
+                                  final mosque = mosquesById[ev.mosqueId];
+                                  final isLive = LessonSchedule.isLive(ev, now);
+                                  final isPast =
+                                      !isLive && LessonSchedule.hasEnded(ev, now);
+                                  final nextSession =
+                                      LessonSchedule.sessionLabel(ev, now);
+                                  final isCutoff =
+                                      !LessonSchedule.questionsOpen(ev, now);
+                                  final questions =
+                                      data.getCurrentEventQuestions(ev);
+                                  final remainingQ =
+                                      ev.maxQuestions - questions.length;
+                                  final isManager =
+                                      canManageEvents && ownsEvent(ev);
+                                  final isOwnerSpeaker = isOwnSheikhLesson(ev);
+                                  final canRecordLesson =
+                                      isManager && data.canRecordArchive;
 
-                        // جلب بيانات الشيخ للصورة الشخصية
-                        final sheikh = ev.sheikhId != null
-                            ? data
-                                  .getSheikhs()
-                                  .where((s) => s.id == ev.sheikhId)
-                                  .firstOrNull
-                            : null;
-                        final canManageThisArchivedItem =
-                            _canManageArchivedEvent(ev, session, data);
+                                  final sheikh = ev.sheikhId != null
+                                      ? data
+                                          .getSheikhs()
+                                          .where((s) => s.id == ev.sheikhId)
+                                          .firstOrNull
+                                      : null;
 
-                        return Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: isDark ? AppColors.darkCard : Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: isCurrentActive
-                                  ? AppColors.terracottaPrimary
-                                  : dividerColor,
-                              width: isCurrentActive ? 2.0 : 1.0,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: isCurrentActive
-                                    ? AppColors.terracottaPrimary.withValues(
-                                        alpha: 0.12,
-                                      )
-                                    : Colors.black.withValues(alpha: 0.03),
-                                blurRadius: isCurrentActive ? 16 : 8,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // رأس الكرت
-                              Row(
-                                children: [
-                                  AppUserAvatar(
-                                    name: ev.organizerName,
-                                    imageUrl: sheikh?.profileImageUrl,
-                                    role: 'sheikh',
-                                    radius: 24,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          ev.title,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '${ev.isGroupLesson ? 'المحاضرون' : 'المحاضر'}: ${ev.organizerName} • ${DateFormat('yyyy/MM/dd').format(ev.eventDateTime)}',
-                                          style: AppTypography.verveSubtitle(
-                                            context,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  // زر التشغيل الصوتي يظهر فقط للتسجيلات الصوتية.
-                                  // تسجيلات الفيديو لها كرتها الخاص أسفل الرأس.
-                                  if (ev.hasAudio)
-                                    IconButton(
-                                      iconSize: 48,
-                                      color: AppColors.terracottaPrimary,
-                                      tooltip: isThisPlaying
-                                          ? 'إيقاف مؤقت'
-                                          : 'تشغيل التسجيل',
-                                      icon: Icon(
-                                        isThisPlaying
-                                            ? Icons.pause_circle_filled
-                                            : Icons.play_circle_fill,
-                                      ),
-                                      onPressed: () => _playOrPause(ev),
-                                    ),
-                                  if (canManageThisArchivedItem)
-                                    IconButton(
-                                      tooltip: 'حذف من مكتبة الدروس',
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 22,
-                                        color: Colors.redAccent,
-                                      ),
-                                      onPressed: () =>
-                                          _confirmDeleteArchivedEvent(
-                                            context,
-                                            data,
-                                            ev,
-                                          ),
-                                    ),
-                                ],
-                              ),
-
-                              // لوحة التحكم تظهر حصراً وفقط إذا كان هذا الدرس هو المختار والشغال
-                              if (isCurrentActive) ...[
-                                const SizedBox(height: 14),
-                                Divider(height: 1, color: dividerColor),
-                                const SizedBox(height: 10),
-
-                                // شريط التقدم الزمني
-                                SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 7,
-                                    ),
-                                    overlayShape: const RoundSliderOverlayShape(
-                                      overlayRadius: 16,
-                                    ),
-                                    trackHeight: 4,
-                                    activeTrackColor:
-                                        AppColors.terracottaPrimary,
-                                    thumbColor: AppColors.terracottaPrimary,
-                                    inactiveTrackColor: isDark
-                                        ? Colors.white24
-                                        : Colors.black12,
-                                  ),
-                                  child: Slider(
-                                    value: _position.inMilliseconds
-                                        .clamp(
-                                          0,
-                                          _duration.inMilliseconds > 0
-                                              ? _duration.inMilliseconds
-                                              : 1,
-                                        )
-                                        .toDouble(),
-                                    max:
-                                        (_duration.inMilliseconds > 0
-                                                ? _duration.inMilliseconds
-                                                : 1)
-                                            .toDouble(),
-                                    onChanged: (val) {
-                                      _lesson.seek(
-                                        Duration(milliseconds: val.toInt()),
-                                      );
-                                    },
-                                  ),
-                                ),
-
-                                // العداد الزمني (المنقضي / الكلي)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        _formatDuration(_position),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          fontFamily: 'monospace',
-                                          color: isDark
-                                              ? Colors.white70
-                                              : Colors.black87,
-                                        ),
-                                      ),
-                                      Text(
-                                        _duration.inSeconds > 0
-                                            ? _formatDuration(_duration)
-                                            : '00:00',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontFamily: 'monospace',
-                                          color: isDark
-                                              ? Colors.white54
-                                              : Colors.black54,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-
-                                // أزرار التحكم الفورية (تقديم، ترجيع، سرعات، وإغلاق)
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'ترجيع 10 ثوانٍ',
-                                      icon: const Icon(
-                                        Icons.replay_10_rounded,
-                                        size: 28,
-                                      ),
-                                      onPressed: () => _seekRelative(-10),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    IconButton(
-                                      tooltip: 'تقديم 10 ثوانٍ',
-                                      icon: const Icon(
-                                        Icons.forward_10_rounded,
-                                        size: 28,
-                                      ),
-                                      onPressed: () => _seekRelative(10),
-                                    ),
-                                    const SizedBox(width: 18),
-
-                                    // زر سرعة القراءة
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(16),
-                                      onTap: _cyclePlaybackRate,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          border: Border.all(
-                                            color: AppColors.terracottaPrimary
-                                                .withValues(alpha: 0.5),
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          color: AppColors.terracottaPrimary
-                                              .withValues(alpha: 0.1),
-                                        ),
-                                        child: Text(
-                                          '${_playbackRate}x',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppColors.terracottaPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 18),
-
-                                    // زر إغلاق المشغل وإيقافه
-                                    IconButton(
-                                      tooltip: 'إغلاق المشغل',
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 22,
-                                        color: Colors.grey,
-                                      ),
-                                      onPressed: _stopAndClosePlayer,
-                                    ),
-                                  ],
-                                ),
-                              ],
-
-                              // شارة وعرض المرفق (فيديو أو ملف أو مستند أو رابط)
-                              if (ev.hasVideo) ...[
-                                const SizedBox(height: 12),
-                                Builder(
-                                  builder: (context) {
-                                    final attInfo =
-                                        AppFileLauncher.getAttachmentInfo(
-                                          ev.videoRecordUrl!,
-                                        );
-                                    return Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: attInfo.primaryColor.withValues(
-                                          alpha: 0.08,
-                                        ),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: attInfo.primaryColor
-                                              .withValues(alpha: 0.25),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: attInfo.primaryColor,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Icon(
-                                              attInfo.icon,
-                                              color: Colors.white,
-                                              size: 20,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  attInfo.title,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 13,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  attInfo.subtitle,
-                                                  style: const TextStyle(
-                                                    fontSize: 11,
-                                                    color: Colors.grey,
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          ElevatedButton.icon(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  attInfo.primaryColor,
-                                              foregroundColor: Colors.white,
-                                              shape: const StadiumBorder(),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 14,
-                                                    vertical: 8,
-                                                  ),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.play_arrow_rounded,
-                                              size: 18,
-                                            ),
-                                            label: Text(
-                                              attInfo.actionLabel,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            onPressed: () =>
-                                                _openAttachment(ev, attInfo),
-                                          ),
-                                          if (canManageThisArchivedItem) ...[
-                                            const SizedBox(width: 4),
-                                            PopupMenuButton<String>(
-                                              icon: const Icon(
-                                                Icons.more_vert_rounded,
-                                                size: 20,
-                                                color: Colors.grey,
-                                              ),
-                                              onSelected: (val) {
-                                                if (val == 'edit') {
-                                                  _attachFileOrLinkToEvent(
-                                                    context,
-                                                    data,
-                                                    ev,
-                                                  );
-                                                } else if (val == 'delete') {
-                                                  _removeAttachmentFromEvent(
-                                                    context,
-                                                    data,
-                                                    ev,
-                                                  );
-                                                }
-                                              },
-                                              itemBuilder: (context) => [
-                                                PopupMenuItem(
-                                                  value: 'edit',
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons.edit_rounded,
-                                                        size: 18,
-                                                        color: AppColors
-                                                            .emeraldPrimary,
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      const Text(
-                                                        'استبدال الملف / الرابط',
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                const PopupMenuItem(
-                                                  value: 'delete',
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons
-                                                            .delete_outline_rounded,
-                                                        size: 18,
-                                                        color: Colors.redAccent,
-                                                      ),
-                                                      SizedBox(width: 8),
-                                                      Text('إزالة المرفق'),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ],
-                                      ),
+                                  double? dist = ev.distanceMeters;
+                                  if (dist == null && _currentPosition != null) {
+                                    dist = Geolocator.distanceBetween(
+                                      _currentPosition!.latitude,
+                                      _currentPosition!.longitude,
+                                      ev.latitude,
+                                      ev.longitude,
                                     );
-                                  },
-                                ),
-                              ] else if (canManageThisArchivedItem) ...[
-                                const SizedBox(height: 10),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton.icon(
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: AppColors.emeraldPrimary,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.attach_file_rounded,
-                                      size: 18,
-                                    ),
-                                    label: const Text(
-                                      'إرفاق ملف عام أو رابط للدرس',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                    onPressed: () => _attachFileOrLinkToEvent(
+                                    ev.distanceMeters = dist;
+                                  }
+
+                                  final canAsk = ev.isQaEnabled &&
+                                      !isManager &&
+                                      !isPast &&
+                                      !isCutoff &&
+                                      remainingQ > 0;
+
+                                  return DiscoverLessonCard(
+                                    event: ev,
+                                    mosque: mosque,
+                                    sheikh: sheikh,
+                                    now: now,
+                                    distanceMeters: dist,
+                                    isLive: isLive,
+                                    isPast: isPast,
+                                    nextSessionLabel: nextSession,
+                                    canAskQuestion: canAsk,
+                                    remainingQuestions: remainingQ,
+                                    isCutoff: isCutoff,
+                                    isManager: isManager,
+                                    isOwnerSpeaker: isOwnerSpeaker,
+                                    canRecordLesson: canRecordLesson,
+                                    onToggleAttend: () =>
+                                        data.tapAttendance(ev.id),
+                                    onAskQuestion: () =>
+                                        _showAskQuestionDialog(context, ev, data),
+                                    onRecordLesson: () async {
+                                      await Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              SheikhLiveLessonScreen(event: ev),
+                                        ),
+                                      );
+                                      if (context.mounted) setState(() {});
+                                    },
+                                    onImportAudio: () =>
+                                        LessonAudioImportFlow.start(
+                                          context,
+                                          data,
+                                          ev,
+                                        ),
+                                    onEditLesson: () => DiscoverEventDialog
+                                        .showEditPublicEventModal(
                                       context,
                                       data,
                                       ev,
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        );
-                      },
+                                    onDeleteLesson: () =>
+                                        _confirmDeleteUpcomingEvent(
+                                          context,
+                                          data,
+                                          ev,
+                                        ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-            ],
-
-            // ==================== التبويبات الإسلامية الإضافية ====================
-            if (_activeMainTab == 'zad' || _activeMainTab == 'athkar')
-              IslamicZadHubView(
-                isDark: isDark,
-                initialTab: _activeMainTab == 'athkar' ? 0 : 0,
-              ),
-            if (_activeMainTab == 'prayer')
-              PrayerTimesQiblaView(isDark: isDark),
-            if (_activeMainTab == 'donations')
-              MosqueDonationsView(isDark: isDark),
-            // if (_activeMainTab == 'media')
-            //   IslamicMediaHubView(isDark: isDark),
+            ),
           ],
-        ),
-      ),
-    );
-  }
+        );
 
-  /// شريحة فلتر نوع التسجيل، تحمل عدد العناصر المتاحة لكل نوع.
-  Widget _buildMediaChip({
-    required String label,
-    required IconData icon,
-    required String value,
-    required int count,
-    required bool isDark,
-  }) {
-    final isSelected = _archiveMediaFilter == value;
-    final primaryColor = Theme.of(context).primaryColor;
-    final contentColor = isSelected
-        ? Colors.white
-        : (isDark ? Colors.white70 : Colors.black87);
-
-    return ChoiceChip(
-      avatar: Icon(icon, size: 15, color: contentColor),
-      label: Text(
-        '$label ($count)',
-        style: TextStyle(
-          fontSize: 12,
-          color: contentColor,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
-      selected: isSelected,
-      selectedColor: primaryColor,
-      backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-      shape: const StadiumBorder(),
-      side: isSelected
-          ? BorderSide.none
-          : BorderSide(color: isDark ? Colors.white10 : Colors.black12),
-      onSelected: (v) {
-        if (v) setState(() => _archiveMediaFilter = value);
-      },
-    );
-  }
-
-  Widget _buildSortChip(String label, String value) {
-    final isSelected = _archiveSortType == value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).primaryColor;
-
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          color: isSelected
-              ? Colors.white
-              : (isDark ? Colors.white70 : Colors.black87),
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
-      selected: isSelected,
-      selectedColor: primaryColor,
-      backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-      shape: const StadiumBorder(),
-      side: isSelected
-          ? BorderSide.none
-          : BorderSide(color: isDark ? Colors.white10 : Colors.black12),
-      onSelected: (v) {
-        if (v) setState(() => _archiveSortType = value);
-      },
-    );
-  }
-
-  Widget _buildFilterChip(String label, String value) {
-    final isSelected = _selectedFilter == value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).primaryColor;
-
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: AppTypography.buttonText(
-          color: isSelected
-              ? Colors.white
-              : (isDark ? Colors.white70 : AppColors.obsidianEspresso),
-        ),
-      ),
-      selected: isSelected,
-      selectedColor: primaryColor,
-      backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-      shape: const StadiumBorder(),
-      side: BorderSide.none,
-      onSelected: (v) {
-        if (v) setState(() => _selectedFilter = value);
-      },
-    );
-  }
-
-  Widget _buildMainTabButton({
-    required String id,
-    required String label,
-    required IconData icon,
-    required bool isDark,
-  }) {
-    final isSelected = _activeMainTab == id;
-    final primaryColor = Theme.of(context).primaryColor;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => setState(() => _activeMainTab = id),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? primaryColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+    Widget buildArchiveListContent() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              icon,
-              size: 17,
-              color: isSelected
-                  ? Colors.white
-                  : (isDark ? Colors.white70 : Colors.black87),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: isSelected
-                    ? Colors.white
-                    : (isDark ? Colors.white70 : Colors.black87),
+            if (archiveSelection.activeCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: _ActiveFilterBanner(
+                  label: 'مُفرَز حسب: ${archiveFilterSummary()}',
+                  onClear: () => setState(() {
+                    _archiveMediaFilter = 'all';
+                    _selectedArchiveSheikh = 'all';
+                    _selectedArchiveMosque = 'all';
+                    _archiveSortType = 'newest';
+                  }),
+                ),
               ),
+
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset),
+              child: archivedEvents.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(36),
+                        child: Text(
+                          _archiveMediaFilter == 'audio'
+                              ? 'لا توجد تسجيلات صوتية مطابقة ضمن هذا الاختيار'
+                              : 'لا توجد تسجيلات في الدروس المسجلة حتى الآن',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.verveSubtitle(context),
+                        ),
+                      ),
+                    )
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1180),
+                        child: MihrabResponsiveGrid(
+                          maxColumns: 2,
+                          twoColAt: 740,
+                          horizontalGap: 14,
+                          verticalGap: 12,
+                          children: [
+                            for (final ev in archivedEvents)
+                              Builder(
+                                builder: (context) {
+                                  final isCurrentActive =
+                                      _activeAudioId == ev.id;
+                                  final isThisPlaying =
+                                      isCurrentActive && _isPlaying;
+                                  final sheikh = ev.sheikhId != null
+                                      ? data
+                                          .getSheikhs()
+                                          .where((s) => s.id == ev.sheikhId)
+                                          .firstOrNull
+                                      : null;
+                                  final canManageItem = _canManageArchivedEvent(
+                                    ev,
+                                    session,
+                                    data,
+                                  );
+
+                                  return DiscoverArchiveCard(
+                                    event: ev,
+                                    mosque: mosquesById[ev.mosqueId],
+                                    sheikh: sheikh,
+                                    isCurrentActive: isCurrentActive,
+                                    isThisPlaying: isThisPlaying,
+                                    position: _position,
+                                    duration: _duration,
+                                    playbackRate: _playbackRate,
+                                    canManage: canManageItem,
+                                    onPlayOrPause: () => _playOrPause(ev),
+                                    onSeek: (d) => _lesson.seek(d),
+                                    onSeekRelative: _seekRelative,
+                                    onCycleRate: _cyclePlaybackRate,
+                                    onStopAndClose: _stopAndClosePlayer,
+                                    onDelete: () => _confirmDeleteArchivedEvent(
+                                      context,
+                                      data,
+                                      ev,
+                                    ),
+                                    onOpenAttachment: (info) =>
+                                        _openAttachment(ev, info),
+                                    onAttachFileOrLink: () =>
+                                        _attachFileOrLinkToEvent(
+                                          context,
+                                          data,
+                                          ev,
+                                        ),
+                                    onRemoveAttachment: () =>
+                                        _removeAttachmentFromEvent(
+                                          context,
+                                          data,
+                                          ev,
+                                        ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
             ),
           ],
-        ),
-      ),
+        );
+
+    Widget buildDonationsListContent() => MosqueDonationsView(
+          isDark: isDark,
+          showHeader: false,
+          externalSearchQuery: _donationSearchQuery,
+          bottomPadding: bottomInset,
+        );
+
+    Widget wrapDynamicBody(String storageKey, Widget child) => ListView(
+          key: PageStorageKey<String>(storageKey),
+          primary: true,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: 2),
+          children: [child],
+        );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedHeight) {
+          // حماية عند تضمين الشاشة داخل حاوية عمودية غير محدودة الارتفاع (مثل بعض الاختبارات)
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              buildTopHeader(),
+              buildStationaryDome(),
+              const SizedBox(height: 10),
+              switch (_currentPage) {
+                1 => buildArchiveListContent(),
+                2 => buildDonationsListContent(),
+                _ => buildLessonsListContent(),
+              },
+            ],
+          );
+        }
+
+        // NestedScrollView ديناميكي:
+        // - عند التمرير العمودي للأسفل تصعد التدرّجة والقبة مع الكروت بسلاسة كالسابق
+        // - عند التمرير العرضي أو النقر تبقى القبة ثابتة في مكانها وتنزلق إضاءتها ومحيطها بنعومة
+        return RefreshIndicator(
+          // في NestedScrollView + PageView: السحب من الرأس يكون على depth == 0،
+          // والسحب من وسط قائمة الدروس/الأرشيف/التبرع يكون على depth == 2.
+          notificationPredicate: (notification) =>
+              notification.metrics.axis == Axis.vertical &&
+              (notification.depth == 0 || notification.depth == 2),
+          onRefresh: () => _refreshAll(data),
+          child: NestedScrollView(
+            controller: _outerScrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            headerSliverBuilder: (context, innerBoxIsScrolled) => [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    buildTopHeader(),
+                    buildStationaryDome(),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              ),
+            ],
+            body: PageView(
+              controller: _pageController,
+              onPageChanged: (idx) {
+                if (_animatingTargetPage != null && idx != _animatingTargetPage) {
+                  return;
+                }
+                if (_currentPage != idx) {
+                  _collapseSearchIfEmpty();
+                  _collapseDonationSearchIfEmpty();
+                  setState(() {
+                    _previousPage = _currentPage;
+                    _currentPage = idx;
+                  });
+                  DiscoverNavigation.currentPage.value = idx;
+                }
+              },
+              children: [
+                wrapDynamicBody('discover_lessons_body', buildLessonsListContent()),
+                wrapDynamicBody('discover_archive_body', buildArchiveListContent()),
+                wrapDynamicBody('discover_donations_body', buildDonationsListContent()),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
-  /// حذف عنصر من الأرشيف نهائياً — متاح فقط لمن يجتاز [_canManageArchivedEvent]:
-  /// الشيخ الناشر للدرس، أو إدارة المسجد المالك له.
-  void _confirmDeleteArchivedEvent(
+  /// حذف عنصر من الأرشيف نهائياً
+  Future<void> _confirmDeleteArchivedEvent(
     BuildContext context,
     DataService data,
     CommunityEvent ev,
-  ) {
+  ) async {
     final mediaLabel = ev.hasVideo ? 'التسجيل المرئي' : 'التسجيل الصوتي';
-
-    showDialog(
+    final confirmed = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
-            SizedBox(width: 8),
-            Text('تأكيد الحذف', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Text(
-          'هل أنت متأكد من حذف "${ev.title}" من مكتبة الدروس؟\n'
-          'سيُحذف $mediaLabel من مكتبة الدروس لدى جميع المستخدمين، ولا يمكن التراجع.',
-          style: const TextStyle(fontSize: 13.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              // إيقاف المشغل إذا كان هذا العنصر قيد التشغيل حالياً
-              if (_activeAudioId == ev.id) _stopAndClosePlayer();
-              data.deleteCommunityEvent(ev.id);
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('تم حذف العنصر من مكتبة الدروس')),
-              );
-            },
-            child: const Text(
-              'حذف نهائياً',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+      title: 'حذف من الدروس المسجلة',
+      message:
+          'هل أنت متأكد من حذف "${ev.title}" من الدروس المسجلة؟\n'
+          'سيُحذف $mediaLabel لدى جميع المستخدمين ولا يمكن التراجع.',
+      confirmLabel: 'حذف نهائياً',
     );
+    if (confirmed == true) {
+      if (_activeAudioId == ev.id) _stopAndClosePlayer();
+      data.deleteCommunityEvent(ev.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حذف العنصر من الدروس المسجلة')),
+      );
+    }
   }
 
   bool _canManageArchivedEvent(
@@ -2278,35 +1541,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     DataService data,
   ) {
     if (session == null) return false;
-
-    // 0. السوبر أدمن يقدر يدير أي شيء
     if (session.role == 'super_admin') return true;
-
-    // 1. الشيخ صاحب الدرس فقط (يتحقق بالمعرف أولاً ثم الاسم كبديل)
     if (session.role == 'sheikh') {
       if (ev.involvesSheikh(sheikhId: session.sheikhId, name: session.name)) return true;
     }
-
-    // 2. إدارة المسجد المالكة للدرس (نفس المسجد فقط — ليس جوامع أخرى)
     if (session.role == 'mosque_admin' &&
         session.mosqueId != null &&
         session.mosqueId == ev.mosqueId) {
       return true;
     }
-
-    // فحص الجلسات الإضافية (متعددة الأدوار على نفس الجهاز)
     final adminSession = data.getSessionForRole('mosque_admin');
     if (adminSession != null &&
         adminSession.mosqueId != null &&
         adminSession.mosqueId == ev.mosqueId) {
       return true;
     }
-
     final sheikhSession = data.getSessionForRole('sheikh');
     if (sheikhSession != null) {
-      if (ev.involvesSheikh(sheikhId: sheikhSession.sheikhId, name: sheikhSession.name)) return true;
+      if (ev.involvesSheikh(sheikhId: sheikhSession.sheikhId, name: sheikhSession.name)) {
+        return true;
+      }
     }
-
     return false;
   }
 
@@ -2317,48 +1572,55 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   ) {
     final urlCtrl = TextEditingController();
 
-    showDialog(
+    showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Row(
-          children: [
-            Icon(Icons.attach_file_rounded, color: AppColors.emeraldPrimary),
-            const SizedBox(width: 8),
-            const Text(
-              'إرفاق ملف أو رابط بالدرس',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+        return MihrabGlassSheetContainer(
+          title: 'إرفاق ملف أو رابط',
+          icon: Icons.attach_file_rounded,
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'يمكنك اختيار ملف من جهازك (فيديو، مستند PDF، صوت، ملخص) أو إدخال رابط إلكتروني مباشر:',
-                style: TextStyle(fontSize: 12.5),
+              Text(
+                'اختر ملفاً من جهازك (فيديو، PDF، صوت، ملخص) أو أدخل رابطاً مباشراً:',
+                style: AppTypography.font(
+                  fontSize: 12.8,
+                  height: 1.45,
+                  color: textSecondary,
+                ),
               ),
-              const SizedBox(height: 16),
-              // خيار اختيار ملف عام (فيديو، PDF، مستند، صوت)
+              const SizedBox(height: 14),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.emeraldPrimary,
+                  backgroundColor: primary,
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 12,
-                    horizontal: 16,
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                ),
+                icon: const Icon(Icons.file_open_rounded, size: 19),
+                label: Text(
+                  'اختيار ملف من الجهاز (حتى ${MediaLimits.maxFileMbLabel} ميغابايت)',
+                  style: AppTypography.font(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
                 ),
-                icon: const Icon(Icons.file_open_rounded, size: 20),
-                label: Text('اختيار ملف من الجهاز (حتى ${MediaLimits.maxFileMbLabel} ميغابايت)'),
                 onPressed: () async {
-                  // الرفع ينسخ الملف إلى طابور على القرص؛ المتصفح (نسخة الآيفون) لا يكتب ملفات
                   if (kIsWeb) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('رفع الملفات متاح من تطبيق أندرويد أو ويندوز')),
+                      const SnackBar(
+                        content: Text('رفع الملفات متاح من تطبيق أندرويد أو ويندوز'),
+                      ),
                     );
                     return;
                   }
@@ -2386,7 +1648,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       return;
                     }
 
-                    // نرفع نسخة: طابور الرفع يحذف ملفه بعد النجاح، ولا نمسّ ملف المستخدم.
                     final uploadsDir = Directory(
                       '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}pending_uploads',
                     );
@@ -2411,7 +1672,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           content: const Text(
                             'جاري رفع الملف، وسيظهر مع الدرس فور اكتمال الرفع',
                           ),
-                          backgroundColor: AppColors.emeraldPrimary,
+                          backgroundColor: primary,
                         ),
                       );
                     }
@@ -2424,93 +1685,102 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   }
                 },
               ),
-              const SizedBox(height: 16),
-              const Row(
+              const SizedBox(height: 14),
+              Row(
                 children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Text(
-                      'أو رابط مباشر / سحابي',
-                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                  Expanded(
+                    child: Divider(
+                      color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
                     ),
                   ),
-                  Expanded(child: Divider()),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      'أو رابط مباشر / سحابي',
+                      style: AppTypography.font(
+                        fontSize: 11.5,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Divider(
+                      color: primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: urlCtrl,
-                decoration: InputDecoration(
-                  hintText: 'https://youtube.com/watch?v=... أو رابط مباشر',
-                  prefixIcon: const Icon(Icons.link_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+                decoration: adminInputDecoration(
+                  ctx,
+                  label: 'الرابط المباشر',
+                  hint: 'https://youtube.com/watch?v=... أو رابط مباشر',
+                  prefixIcon: Icons.link_rounded,
                 ),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(context).primaryColor,
-              foregroundColor: Colors.white,
-              shape: const StadiumBorder(),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                'إلغاء',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
             ),
-            onPressed: () {
-              final link = urlCtrl.text.trim();
-              if (link.isNotEmpty) {
-                data.setEventVideoUrl(ev.id, link);
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text('تم حفظ الرابط وإرفاقه بالدرس بنجاح ✨'),
-                    backgroundColor: AppColors.emeraldPrimary,
-                  ),
-                );
-              }
-            },
-            child: const Text('حفظ الرابط'),
-          ),
-        ],
-      ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+              ),
+              onPressed: () {
+                final link = urlCtrl.text.trim();
+                if (link.isNotEmpty) {
+                  data.setEventVideoUrl(ev.id, link);
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('تم حفظ الرابط وإرفاقه بالدرس بنجاح'),
+                      backgroundColor: primary,
+                    ),
+                  );
+                }
+              },
+              child: Text(
+                'حفظ الرابط',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  void _removeAttachmentFromEvent(
+  Future<void> _removeAttachmentFromEvent(
     BuildContext context,
     DataService data,
     CommunityEvent ev,
   ) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('حذف المرفق'),
-        content: const Text(
-          'هل أنت متأكد من رغبتك في إزالة هذا الملف/الرابط من الدرس المؤرشف؟',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('نعم، إزالة'),
-          ),
-        ],
-      ),
+      title: 'حذف المرفق',
+      message: 'هل أنت متأكد من إزالة هذا الملف أو الرابط من الدرس المسجّل؟',
+      confirmLabel: 'نعم، إزالة',
     );
 
     if (confirm == true) {
@@ -2521,5 +1791,176 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         );
       }
     }
+  }
+}
+
+/// زر أيقونة زجاجي مضيء في الشريط العلوي للشاشة (بحث / فرز بلا نص).
+class _ToolbarIconPill extends StatelessWidget {
+  final Widget child;
+  final String tooltip;
+  final bool highlighted;
+  final bool showDot;
+  final VoidCallback onTap;
+
+  const _ToolbarIconPill({
+    super.key,
+    required this.child,
+    required this.tooltip,
+    required this.onTap,
+    this.highlighted = false,
+    this.showDot = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: MihrabGlass.cardFill(context, highlighted: highlighted),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: MihrabGlass.glowingBorder(context, highlighted: highlighted),
+                    width: highlighted ? 1.6 : 1.25,
+                  ),
+                ),
+                child: child,
+              ),
+              if (showDot)
+                Positioned(
+                  top: -2,
+                  left: -2,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// زر نص + أيقونة رشيق («إعلان درس» و«إدارة دروسي»).
+class _ToolbarActionChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool highlighted;
+  final VoidCallback onTap;
+
+  const _ToolbarActionChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.highlighted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: MihrabGlass.cardFill(context, highlighted: highlighted),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: MihrabGlass.glowingBorder(context, highlighted: highlighted),
+              width: highlighted ? 1.5 : 1.25,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: primary),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: AppTypography.font(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : (highlighted ? primary : AppColors.lightTextPrimary),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// شريط نصي خفيف فوق الدروس يبيّن الفرز المختار حالياً مع زر إلغاء سريع.
+class _ActiveFilterBanner extends StatelessWidget {
+  final String label;
+  final VoidCallback onClear;
+
+  const _ActiveFilterBanner({required this.label, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: primary.withValues(alpha: isDark ? 0.18 : 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: primary.withValues(alpha: 0.42)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.filter_list_rounded, size: 16, color: primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: isDark ? Colors.white : primary,
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: onClear,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(Icons.close_rounded, size: 16, color: isDark ? Colors.white70 : primary),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

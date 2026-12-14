@@ -390,6 +390,40 @@ class Shooter {
 
   Future<void> tapTooltip(String tip) => tapFinder(find.byTooltip(tip));
   Future<void> tapIcon(IconData icon, {int index = 0}) => tapFinder(find.byIcon(icon), index: index);
+  Future<void> tapKey(String key) => tapFinder(find.byKey(ValueKey(key)));
+
+  /// يضغط بطاقة قسم داخل شاشة البطاقات (الإدارة / الشيخ / الطالب) مع تمرير القائمة إن لزم.
+  Future<void> openSection(String cardKey) async {
+    final target = find.byKey(ValueKey(cardKey));
+    if (target.evaluate().isEmpty) {
+      throw StateError('لا بطاقة قسم بالمفتاح "$cardKey"');
+    }
+    await t.ensureVisible(target.first);
+    await t.pump(const Duration(milliseconds: 220));
+    await t.tap(target.first);
+    await settle(6);
+  }
+
+  /// يعود من القسم المفتوح إلى شاشة البطاقات الرئيسية.
+  Future<void> closeSection() async {
+    final backBtn = find.byKey(const ValueKey('adminSectionBackButton'));
+    if (backBtn.evaluate().isNotEmpty) {
+      await tapFinder(backBtn);
+      await scrollToTop();
+      return;
+    }
+    final contactBack = find.byKey(const ValueKey('studentContactBackButton'));
+    if (contactBack.evaluate().isNotEmpty) {
+      await tapFinder(contactBack);
+      await scrollToTop();
+      return;
+    }
+    final tipBack = find.byTooltip('رجوع');
+    if (tipBack.evaluate().isNotEmpty) {
+      await tapFinder(tipBack);
+      await scrollToTop();
+    }
+  }
 
   /// يغلق أعلى نافذة/شاشة مفتوحة كما يفعل زر الرجوع.
   Future<void> closeTop() async {
@@ -514,10 +548,17 @@ class GuideApp extends StatelessWidget {
                     GlobalWidgetsLocalizations.delegate,
                     GlobalCupertinoLocalizations.delegate,
                   ],
-                  builder: (context, child) => MediaQuery(
-                    data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(themeState.fontScale)),
-                    child: child!,
-                  ),
+                  builder: (context, child) {
+                    final mq = MediaQuery.of(context);
+                    final effectiveScale = ThemeCubit.clampScaleForWidth(
+                      themeState.fontScale,
+                      mq.size.width,
+                    );
+                    return MediaQuery(
+                      data: mq.copyWith(textScaler: TextScaler.linear(effectiveScale)),
+                      child: child!,
+                    );
+                  },
                   home: !data.hasCompletedOnboarding ? const AppOnboardingScreen() : const MainShell(),
                 );
               },

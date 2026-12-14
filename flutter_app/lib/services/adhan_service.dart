@@ -313,12 +313,17 @@ class AdhanService implements BackgroundAudioSource {
     if (event is! KeyDownEvent) return false;
     final key = event.logicalKey;
 
-    // الأذان يصدح الآن: أي زر صوت (رفع، خفض، كتم) يُسكته فوراً، كالمكالمة الواردة.
-    // زر التشغيل والتطبيق مغلق يلتقطهما أندرويد نفسه (AdhanSilenceKeys).
+    // الأذان يصدح الآن: أي زر صوت أو وسائط أو إيقاف يُسكته فوراً من أول نقرة، كالمكالمة الواردة.
+    // أزرار الصوت والتشغيل والتطبيق مفتوح أو مغلق يلتقطها أندرويد نفسه فوراً (AdhanSilenceKeys).
     if (liveFiringPrayerNotifier.value != null &&
         (key == LogicalKeyboardKey.audioVolumeUp ||
             key == LogicalKeyboardKey.audioVolumeDown ||
-            key == LogicalKeyboardKey.audioVolumeMute)) {
+            key == LogicalKeyboardKey.audioVolumeMute ||
+            key == LogicalKeyboardKey.mediaPause ||
+            key == LogicalKeyboardKey.mediaStop ||
+            key == LogicalKeyboardKey.mediaPlayPause ||
+            key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.space)) {
       silenceAdhan();
       return true; // consumed
     }

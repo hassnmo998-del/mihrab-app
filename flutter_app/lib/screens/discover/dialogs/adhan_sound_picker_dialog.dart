@@ -1,24 +1,31 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../models/adhan_sound.dart';
-import '../../../presentation/widgets/unified_badge.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/adhan_audio_cache_manager.dart';
 import '../../../services/adhan_data.dart';
 import '../../../services/adhan_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// Modal dialog allowing the user to browse, search, preview, and select
-/// from 20 authentic, crystal-clear Adhan sounds across the Islamic world.
+/// نافذة اختيار صوت الأذان بالتصميم الزجاجي العائم الموحّد:
+/// تصفح وبحث ومعاينة وتنزيل أصوات المؤذنين بلا ألوان صاخبة أو إيموجيات.
 class AdhanSoundPickerDialog extends StatefulWidget {
   final bool isDark;
 
   const AdhanSoundPickerDialog({super.key, required this.isDark});
 
-  static Future<AdhanSound?> show(BuildContext context, {required bool isDark}) {
+  static Future<AdhanSound?> show(
+    BuildContext context, {
+    required bool isDark,
+  }) {
     return showModalBottomSheet<AdhanSound>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => AdhanSoundPickerDialog(isDark: isDark),
     );
@@ -47,14 +54,10 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
   }
 
   List<AdhanSound> _getFilteredSounds() {
-    if (_searchQuery.isEmpty) {
-      return AdhanData.allSounds;
-    }
+    if (_searchQuery.isEmpty) return AdhanData.allSounds;
     return AdhanData.allSounds.where((sound) {
-      final matchesTitle = sound.title.toLowerCase().contains(_searchQuery);
-      final matchesMuezzin =
+      return sound.title.toLowerCase().contains(_searchQuery) ||
           sound.muezzinOrLocation.toLowerCase().contains(_searchQuery);
-      return matchesTitle || matchesMuezzin;
     }).toList();
   }
 
@@ -66,321 +69,413 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = widget.isDark;
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final okColor =
+        isDark ? const Color(0xFF5EB892) : const Color(0xFF2D8561);
+    final dividerColor = primary.withValues(alpha: isDark ? 0.22 : 0.14);
+    final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
+
     final service = AdhanService.instance;
     final cacheManager = AdhanAudioCacheManager.instance;
     final filtered = _getFilteredSounds();
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.82,
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Drag handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 48,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white24 : Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(10),
-              ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsets),
+      child: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 540,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.84,
             ),
-          ),
-
-          // Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.gold.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.record_voice_over_rounded,
-                    color: AppColors.goldDark,
-                    size: 22,
-                  ),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              decoration: BoxDecoration(
+                color: MihrabGlass.cardFill(context),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: MihrabGlass.glowingBorder(context),
+                  width: 1.2,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // يلتف العدّاد إلى سطر ثانٍ إن ضاق العرض بدل أن يُقتطع العنوان
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 4,
+                boxShadow: MihrabGlass.glowShadows(context, floating: true),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(23),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 10),
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+
+                    // الترويسة
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 10, 10),
+                      child: Row(
                         children: [
-                          Text(
-                            'أصوات الأذان',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : AppColors.obsidianEspresso,
+                          Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: MihrabGlass.cardFill(
+                                context,
+                                tint: primary,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: primary.withValues(
+                                  alpha: isDark ? 0.55 : 0.40,
+                                ),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.record_voice_over_rounded,
+                              color: primary,
+                              size: 19,
                             ),
                           ),
-                          UnifiedBadge(
-                            label: '${AdhanData.allSounds.length} صوت',
-                            backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                            textColor: isDark ? AppColors.goldLight : AppColors.goldDark,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  'أصوات الأذان',
+                                  style: AppTypography.font(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(
+                                      alpha: isDark ? 0.18 : 0.11,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '${AdhanData.allSounds.length} صوت',
+                                    style: AppTypography.font(
+                                      fontSize: 11.2,
+                                      fontWeight: FontWeight.w800,
+                                      color: primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'إغلاق',
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 20,
+                              color: textPrimary.withValues(alpha: 0.65),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'استمع للمعاينة واختر صوت الأذان المفضل لديك',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: isDark ? Colors.white60 : Colors.black54,
+                    ),
+
+                    // البحث
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                      child: TextField(
+                        controller: _searchCtrl,
+                        style: AppTypography.font(
+                          fontSize: 13.5,
+                          color: textPrimary,
+                        ),
+                        decoration: adminInputDecoration(
+                          context,
+                          label: 'ابحث باسم المؤذن أو المسجد...',
+                          prefixIcon: Icons.search_rounded,
+                        ).copyWith(
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon:
+                                      const Icon(Icons.clear_rounded, size: 18),
+                                  onPressed: () => _searchCtrl.clear(),
+                                )
+                              : null,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-          ),
+                    ),
 
-          // Search Field
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-            child: TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'ابحث باسم المؤذن أو المسجد...',
-                hintStyle: TextStyle(
-                  fontSize: 12.5,
-                  color: isDark ? Colors.white38 : Colors.black38,
-                ),
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 18),
-                        onPressed: () => _searchCtrl.clear(),
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                filled: true,
-                fillColor: isDark ? AppColors.darkSurface : AppColors.lightInputFill,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
+                    Divider(height: 1, thickness: 1, color: dividerColor),
+
+                    // قائمة الأصوات
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'لم يُعثر على أذان مطابق',
+                                style: AppTypography.font(
+                                  fontSize: 13.5,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            )
+                          : ListenableBuilder(
+                              listenable: Listenable.merge([
+                                service.selectedSoundNotifier,
+                                service.currentPlayingSoundNotifier,
+                                service.isPlayingNotifier,
+                                service.isBufferingNotifier,
+                                cacheManager.downloadedSoundIdsNotifier,
+                                cacheManager.activeDownloadingIdsNotifier,
+                                cacheManager.downloadProgressNotifier,
+                              ]),
+                              builder: (context, _) {
+                                final currentSelected =
+                                    service.selectedSoundNotifier.value;
+                                final playingSound =
+                                    service.currentPlayingSoundNotifier.value;
+                                final downloadingIds = cacheManager
+                                    .activeDownloadingIdsNotifier.value;
+                                final progressMap =
+                                    cacheManager.downloadProgressNotifier.value;
+
+                                return ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    10,
+                                    14,
+                                    14,
+                                  ),
+                                  itemCount: filtered.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 8),
+                                  itemBuilder: (context, idx) {
+                                    final sound = filtered[idx];
+                                    final isSelected =
+                                        sound.id == currentSelected.id;
+                                    final isDownloaded =
+                                        cacheManager.isSoundDownloaded(sound.id);
+                                    final isDownloading =
+                                        downloadingIds.contains(sound.id);
+                                    final progress =
+                                        progressMap[sound.id] ?? 0.0;
+                                    final isThisPlaying =
+                                        playingSound?.id == sound.id;
+                                    final activePlay = isThisPlaying &&
+                                        service.isPlayingNotifier.value;
+                                    final activeBuffer = isThisPlaying &&
+                                        service.isBufferingNotifier.value;
+
+                                    return AdminCalmCard(
+                                      borderRadius: 15,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 10,
+                                      ),
+                                      onTap: () =>
+                                          _handleSelectSound(context, sound),
+                                      child: Row(
+                                        children: [
+                                          // زر المعاينة
+                                          Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  service.playPreview(sound),
+                                              customBorder:
+                                                  const CircleBorder(),
+                                              child: Container(
+                                                width: 40,
+                                                height: 40,
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(
+                                                  color: activePlay
+                                                      ? primary
+                                                      : primary.withValues(
+                                                          alpha: isDark
+                                                              ? 0.20
+                                                              : 0.12,
+                                                        ),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: primary.withValues(
+                                                      alpha: isDark
+                                                          ? 0.55
+                                                          : 0.35,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: activeBuffer
+                                                    ? SizedBox(
+                                                        width: 17,
+                                                        height: 17,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: activePlay
+                                                              ? Colors.white
+                                                              : primary,
+                                                        ),
+                                                      )
+                                                    : Icon(
+                                                        activePlay
+                                                            ? Icons
+                                                                .pause_rounded
+                                                            : Icons
+                                                                .play_arrow_rounded,
+                                                        color: activePlay
+                                                            ? Colors.white
+                                                            : primary,
+                                                        size: 22,
+                                                      ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 11),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        sound.title,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style:
+                                                            AppTypography.font(
+                                                          fontSize: 13.8,
+                                                          fontWeight: isSelected
+                                                              ? FontWeight.w800
+                                                              : FontWeight.w700,
+                                                          color: isSelected
+                                                              ? (isDark
+                                                                  ? Colors.white
+                                                                  : primary)
+                                                              : textPrimary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (isDownloaded &&
+                                                        cacheManager
+                                                            .supportsDownloads)
+                                                      Container(
+                                                        margin:
+                                                            const EdgeInsets.only(
+                                                          right: 6,
+                                                        ),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 6.5,
+                                                          vertical: 2,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: okColor
+                                                              .withValues(
+                                                            alpha: isDark
+                                                                ? 0.18
+                                                                : 0.11,
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(7),
+                                                        ),
+                                                        child: Text(
+                                                          'محلي',
+                                                          style: AppTypography
+                                                              .font(
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: okColor,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        sound.muezzinOrLocation,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style:
+                                                            AppTypography.font(
+                                                          fontSize: 11.6,
+                                                          color: textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      _formatDuration(
+                                                        sound.durationSeconds,
+                                                      ),
+                                                      style: AppTypography.font(
+                                                        fontSize: 11,
+                                                        color: textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          _buildTrailing(
+                                            sound: sound,
+                                            isSelected: isSelected,
+                                            isDownloaded: isDownloaded,
+                                            isDownloading: isDownloading,
+                                            progress: progress,
+                                            primary: primary,
+                                            textSecondary: textSecondary,
+                                            context: context,
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 6),
-          const Divider(height: 1),
-
-          // Sounds List
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.search_off_rounded,
-                            size: 48,
-                            color: isDark ? Colors.white24 : Colors.black26),
-                        const SizedBox(height: 12),
-                        Text(
-                          'لم يتم العثور على أذان مطابق',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white60 : Colors.black54,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListenableBuilder(
-                    listenable: Listenable.merge([
-                      service.selectedSoundNotifier,
-                      service.currentPlayingSoundNotifier,
-                      service.isPlayingNotifier,
-                      service.isBufferingNotifier,
-                      cacheManager.downloadedSoundIdsNotifier,
-                      cacheManager.activeDownloadingIdsNotifier,
-                      cacheManager.downloadProgressNotifier,
-                    ]),
-                    builder: (context, _) {
-                      final currentSelected = service.selectedSoundNotifier.value;
-                      final playingSound = service.currentPlayingSoundNotifier.value;
-                      final downloadingIds = cacheManager.activeDownloadingIdsNotifier.value;
-                      final progressMap = cacheManager.downloadProgressNotifier.value;
-
-                      return ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, idx) {
-                          final sound = filtered[idx];
-                          final isSelected = sound.id == currentSelected.id;
-                          final isDownloaded = cacheManager.isSoundDownloaded(sound.id);
-                          final isDownloading = downloadingIds.contains(sound.id);
-                          final progress = progressMap[sound.id] ?? 0.0;
-                          final isThisPlaying = playingSound?.id == sound.id;
-                          final activePlay = isThisPlaying && service.isPlayingNotifier.value;
-                          final activeBuffer = isThisPlaying && service.isBufferingNotifier.value;
-
-                          return Container(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? Theme.of(context).primaryColor.withValues(alpha: 0.12)
-                                  : (isDark ? AppColors.darkSurface : AppColors.lightInputFill),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isSelected
-                                    ? Theme.of(context).primaryColor
-                                    : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                                width: isSelected ? 1.8 : 1,
-                              ),
-                            ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              leading: InkWell(
-                                onTap: () => service.playPreview(sound),
-                                borderRadius: BorderRadius.circular(30),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: activePlay
-                                          ? [Colors.orange, AppColors.goldDark]
-                                          : [Theme.of(context).primaryColor, AppColors.goldDark],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      if (activePlay)
-                                        BoxShadow(
-                                          color: Colors.orange.withValues(alpha: 0.4),
-                                          blurRadius: 8,
-                                          spreadRadius: 1,
-                                        ),
-                                    ],
-                                  ),
-                                  child: Center(
-                                    child: activeBuffer
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : Icon(
-                                            activePlay ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 26,
-                                          ),
-                                  ),
-                                ),
-                              ),
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      sound.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                        color: isSelected
-                                            ? (isDark ? Colors.white : Theme.of(context).primaryColor)
-                                            : (isDark ? Colors.white : AppColors.obsidianEspresso),
-                                      ),
-                                    ),
-                                  ),
-                                  if (isDownloaded && cacheManager.supportsDownloads)
-                                    Container(
-                                      margin: const EdgeInsets.only(right: 6),
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.green.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.check_rounded, size: 12, color: Colors.green),
-                                          SizedBox(width: 3),
-                                          Text('محلي', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.bold)),
-                                        ],
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              subtitle: Row(
-                                children: [
-                                  Icon(Icons.location_on_outlined,
-                                      size: 13, color: isDark ? Colors.white54 : Colors.black45),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      sound.muezzinOrLocation,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: isDark ? Colors.white60 : Colors.black54,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _formatDuration(sound.durationSeconds),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontFamily: 'monospace',
-                                      color: Colors.grey,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              trailing: _buildTrailing(
-                                sound: sound,
-                                isSelected: isSelected,
-                                isDownloaded: isDownloaded,
-                                isDownloading: isDownloading,
-                                progress: progress,
-                                context: context,
-                              ),
-                              onTap: () => _handleSelectSound(context, sound),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -391,6 +486,8 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
     required bool isDownloaded,
     required bool isDownloading,
     required double progress,
+    required Color primary,
+    required Color textSecondary,
     required BuildContext context,
   }) {
     if (isDownloading) {
@@ -398,18 +495,22 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            width: 22,
-            height: 22,
+            width: 20,
+            height: 20,
             child: CircularProgressIndicator(
               value: progress > 0 ? progress : null,
-              strokeWidth: 2.2,
-              color: Theme.of(context).primaryColor,
+              strokeWidth: 2,
+              color: primary,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             '${(progress * 100).toInt()}%',
-            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold),
+            style: AppTypography.font(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              color: primary,
+            ),
           ),
         ],
       );
@@ -419,26 +520,23 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!isDownloaded && AdhanAudioCacheManager.instance.supportsDownloads)
-          Tooltip(
-            message: 'تحميل وحفظ على الهاتف للعمل بدون إنترنت',
-            child: IconButton(
-              icon: const Icon(Icons.download_rounded, size: 20, color: Colors.grey),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _handleDownloadOnly(context, sound),
+          IconButton(
+            tooltip: 'تحميل وحفظ على الجهاز',
+            icon: Icon(
+              Icons.download_rounded,
+              size: 19,
+              color: textSecondary,
             ),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _handleDownloadOnly(context, sound),
           ),
-        const SizedBox(width: 2),
-        isSelected
-            ? Icon(
-                Icons.check_circle_rounded,
-                color: Theme.of(context).primaryColor,
-                size: 24,
-              )
-            : const Icon(
-                Icons.radio_button_unchecked_rounded,
-                color: Colors.grey,
-                size: 22,
-              ),
+        Icon(
+          isSelected
+              ? Icons.check_circle_rounded
+              : Icons.radio_button_unchecked_rounded,
+          color: isSelected ? primary : textSecondary.withValues(alpha: 0.45),
+          size: 22,
+        ),
       ],
     );
   }
@@ -449,7 +547,9 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('جاري تحميل أذان ${sound.title} وحفظه على هاتفك... ⏳\nيكمل وحده ولو انقطع الاتصال'),
+        content: Text(
+          'جاري تحميل أذان ${sound.title} وحفظه على جهازك — يكمل تلقائياً ولو انقطع الاتصال',
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -460,16 +560,18 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
     final cacheManager = AdhanAudioCacheManager.instance;
     final service = AdhanService.instance;
 
-    // Case 1: Already downloaded or bundled default sound (the browser streams, nothing to download)
-    if (!cacheManager.supportsDownloads || cacheManager.isSoundDownloaded(sound.id)) {
+    if (!cacheManager.supportsDownloads ||
+        cacheManager.isSoundDownloaded(sound.id)) {
       await service.setSelectedSound(sound);
       if (context.mounted) {
         Navigator.of(context).pop(sound);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(cacheManager.supportsDownloads
-                ? 'تم تعيين أذان ${sound.title} بنجاح 🔔 (محفوظ أوفلاين)'
-                : 'تم تعيين أذان ${sound.title} بنجاح 🔔'),
+            content: Text(
+              cacheManager.supportsDownloads
+                  ? 'تم تعيين أذان ${sound.title} (محفوظ بلا إنترنت)'
+                  : 'تم تعيين أذان ${sound.title}',
+            ),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
           ),
@@ -478,14 +580,14 @@ class _AdhanSoundPickerDialogState extends State<AdhanSoundPickerDialog> {
       return;
     }
 
-    // Case 2: Not downloaded yet -> it becomes the adhan as soon as its download lands.
-    // The request is saved first, so it survives closing the app mid-download.
     await cacheManager.queuePendingDownload(sound.id, isTargetSound: true);
     unawaited(cacheManager.downloadSound(sound: sound));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('بدأ تحميل أذان ${sound.title} بالخلفية وسيتم تفعيله فور اكتماله ⏳'),
+          content: Text(
+            'بدأ تحميل أذان ${sound.title} بالخلفية وسيُفعّل فور اكتماله',
+          ),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
         ),

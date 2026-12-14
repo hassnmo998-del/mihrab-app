@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/library_book.dart';
+import '../../presentation/widgets/mihrab_glass.dart';
 import '../../services/library_service.dart';
 import 'library_navigation.dart';
 import 'widgets/library_grid_card.dart';
@@ -10,6 +10,7 @@ import 'widgets/realistic_book_cover.dart';
 
 /// شاشة المكتبة الشاملة.
 ///
+/// - تدرّج علوي مدمج يحمل العنوان فقط مع أيقونة البحث القابل للفتح وأيقونة الفرز.
 /// - بلا تصفية: رفوف، رف لكل تصنيف يعرض كل كتبه صفاً تحت صف.
 /// - مع بحث أو تصنيف مختار: شبكة بكل النتائج.
 ///
@@ -18,7 +19,14 @@ import 'widgets/realistic_book_cover.dart';
 class LibraryScreen extends StatefulWidget {
   final bool isDark;
 
-  const LibraryScreen({super.key, this.isDark = false});
+  /// مسافة سفلية لحساب الشريط السفلي العائم على الهاتف.
+  final double bottomPadding;
+
+  const LibraryScreen({
+    super.key,
+    this.isDark = false,
+    this.bottomPadding = 28,
+  });
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -34,9 +42,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   final LibraryService _libraryService = LibraryService();
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
 
   String _selected = _all;
   String _searchQuery = '';
+  bool _searchOpen = false;
 
   /// نص البحث المطبَّع لكل كتاب، يُحسب عند أول بحث ويُعاد حسابه إن تغيّر الفهرس.
   List<LibraryBook>? _indexedBooks;
@@ -58,7 +68,31 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _searchFocus.dispose();
     super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      if (_searchOpen && _searchCtrl.text.trim().isEmpty) {
+        _searchOpen = false;
+        _searchFocus.unfocus();
+      } else {
+        _searchOpen = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _searchOpen) _searchFocus.requestFocus();
+        });
+      }
+    });
+  }
+
+  void _dismissSearchIfEmpty() {
+    if (_searchOpen && _searchCtrl.text.trim().isEmpty) {
+      setState(() => _searchOpen = false);
+      _searchFocus.unfocus();
+    } else {
+      _searchFocus.unfocus();
+    }
   }
 
   /// يطابق بلا تشكيل وبتوحيد صور الألف والياء والتاء المربوطة.
@@ -111,9 +145,190 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (_selected != key) setState(() => _selected = key);
   }
 
+  String _selectedLabel(List<LibraryCategory> categories) {
+    if (_selected == _all) return 'الكل';
+    if (_selected == _favorites) return 'المفضلة';
+    if (_selected == _onDevice) return 'على جهازي';
+    for (final c in categories) {
+      if (c.id == _selected) return c.name;
+    }
+    return 'الكل';
+  }
+
+  Future<void> _showFilterSheet(
+    BuildContext context,
+    bool isDark,
+    List<LibraryBook> catalog,
+    List<LibraryCategory> categories,
+  ) async {
+    final primary = Theme.of(context).colorScheme.primary;
+    final favCount = catalog.where((b) => _libraryService.isFavorite(b.id)).length;
+    final downloadedCount = catalog.where((b) => _libraryService.isDownloaded(b.id)).length;
+
+    final options = <({String key, String label, int count, IconData? icon})>[
+      (key: _all, label: 'جميع الكتب', count: catalog.length, icon: Icons.local_library_rounded),
+      (key: _favorites, label: 'المفضلة', count: favCount, icon: Icons.star_rounded),
+      (key: _onDevice, label: 'على جهازي', count: downloadedCount, icon: Icons.download_done_rounded),
+      for (final c in categories)
+        (key: c.id, label: c.name, count: c.count, icon: null),
+    ];
+
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.72,
+            ),
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            decoration: BoxDecoration(
+              color: MihrabGlass.cardFill(sheetCtx, highlighted: false),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: MihrabGlass.glowingBorder(sheetCtx),
+                width: 1.2,
+              ),
+              boxShadow: MihrabGlass.glowShadows(sheetCtx, floating: true),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+                  child: Row(
+                    children: [
+                      Text(
+                        'فرز الكتب',
+                        style: AppTypography.font(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? Colors.white : AppColors.lightTextPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (_selected != _all)
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetCtx, _all),
+                          child: Text(
+                            'عرض الكل',
+                            style: AppTypography.font(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: primary.withValues(alpha: 0.14)),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    itemCount: options.length,
+                    separatorBuilder: (_, idx) => idx == 2
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                            child: Divider(height: 1, color: primary.withValues(alpha: 0.16)),
+                          )
+                        : const SizedBox(height: 4),
+                    itemBuilder: (ctx, i) {
+                      final opt = options[i];
+                      final isSelected = _selected == opt.key;
+                      return Material(
+                        color: isSelected
+                            ? primary.withValues(alpha: isDark ? 0.22 : 0.12)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          key: ValueKey('libraryFilterOption_${opt.key}'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => Navigator.pop(sheetCtx, opt.key),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                            child: Row(
+                              children: [
+                                if (opt.icon != null) ...[
+                                  Icon(
+                                    opt.icon,
+                                    size: 18,
+                                    color: isSelected
+                                        ? primary
+                                        : (isDark ? Colors.white60 : Colors.black54),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    opt.label,
+                                    style: AppTypography.font(
+                                      fontSize: 14,
+                                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                      color: isSelected
+                                          ? primary
+                                          : (isDark ? Colors.white : AppColors.lightTextPrimary),
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(alpha: isSelected ? 0.18 : 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${opt.count}',
+                                    style: AppTypography.font(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isSelected
+                                          ? primary
+                                          : (isDark ? Colors.white70 : Colors.black54),
+                                    ),
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(Icons.check_rounded, size: 18, color: primary),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosen != null && mounted) {
+      _select(chosen);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
 
     return AnimatedBuilder(
       animation: _libraryService,
@@ -130,59 +345,145 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final showShelves = _selected == _all && _searchQuery.isEmpty;
         final results = showShelves ? const <LibraryBook>[] : _filter(catalog);
         final recent = _mostRecentlyRead(catalog);
+        final isFiltered = _selected != _all;
 
         // فهرس كثيف: تكبير خط النظام يُحترم إلى حدّ لا يكسر الرفوف
         return MediaQuery.withClampedTextScaling(
           maxScaleFactor: LibraryShelfMetrics.maxTextScale,
-          child: RefreshIndicator(
-            onRefresh: _libraryService.syncWithSupabase,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final side = ((constraints.maxWidth - _maxContentWidth) / 2).clamp(12.0, double.infinity);
-                final contentWidth = constraints.maxWidth - side * 2;
-                final metrics = LibraryShelfMetrics.forWidth(contentWidth, MediaQuery.textScalerOf(context));
-                final padding = EdgeInsets.symmetric(horizontal: side);
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: _dismissSearchIfEmpty,
+            child: RefreshIndicator(
+              onRefresh: _libraryService.syncWithSupabase,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final side = ((constraints.maxWidth - _maxContentWidth) / 2).clamp(12.0, double.infinity);
+                  final contentWidth = constraints.maxWidth - side * 2;
+                  final metrics = LibraryShelfMetrics.forWidth(contentWidth, MediaQuery.textScalerOf(context));
+                  final padding = EdgeInsets.symmetric(horizontal: side);
 
-                return CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverPadding(
-                      padding: padding.copyWith(top: 14),
-                      sliver: SliverList.list(
-                        children: [
-                          _LibraryBanner(
-                            bookCount: catalog.length,
-                            subjects: _LibraryBanner.subjectsOf(categories),
-                            isSyncing: _libraryService.isLoadingRemote,
+                  return CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      // التدرّج العلوي المدمج بعرض الشاشة: العنوان فقط + زر الفرز + زر البحث القابل للفتح
+                      SliverToBoxAdapter(
+                        child: Container(
+                          key: const ValueKey('libraryHeaderGradient'),
+                          decoration: MihrabGlass.pageTopGradient(context),
+                          padding: EdgeInsets.fromLTRB(side, 14, side, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            'المكتبة الشاملة',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.font(
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.w800,
+                                              height: 1.25,
+                                              color: isDark ? Colors.white : AppColors.lightTextPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_libraryService.isLoadingRemote) ...[
+                                          const SizedBox(width: 10),
+                                          SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _LibraryHeaderIconPill(
+                                    key: const ValueKey('libraryFilterButton'),
+                                    tooltip: 'فرز الكتب',
+                                    active: isFiltered,
+                                    onTap: () => _showFilterSheet(context, isDark, catalog, categories),
+                                    child: Icon(
+                                      Icons.tune_rounded,
+                                      size: 20,
+                                      color: isFiltered ? Colors.white : primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _LibraryHeaderIconPill(
+                                    key: const ValueKey('librarySearchToggle'),
+                                    tooltip: 'بحث في الكتب',
+                                    active: _searchOpen || _searchQuery.isNotEmpty,
+                                    onTap: _toggleSearch,
+                                    child: Icon(
+                                      Icons.search_rounded,
+                                      size: 20,
+                                      color: (_searchOpen || _searchQuery.isNotEmpty)
+                                          ? Colors.white
+                                          : primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              AnimatedSize(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: _searchOpen
+                                    ? Padding(
+                                        padding: const EdgeInsets.only(top: 12),
+                                        child: _buildSearchField(isDark),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 14),
-                          if (recent != null) ...[
-                            _ResumeCard(book: recent, isDark: isDark),
-                            const SizedBox(height: 14),
+                        ),
+                      ),
+
+                      SliverPadding(
+                        padding: padding,
+                        sliver: SliverList.list(
+                          children: [
+                            if (isFiltered) ...[
+                              _buildActiveFilterStrip(isDark, categories, results.length),
+                              const SizedBox(height: 8),
+                            ] else if (_searchQuery.isNotEmpty) ...[
+                              _buildResultsHeader(isDark, results.length),
+                              const SizedBox(height: 4),
+                            ],
+                            if (recent != null && showShelves) ...[
+                              _ResumeCard(book: recent, isDark: isDark),
+                              const SizedBox(height: 10),
+                            ],
+                            if (!showShelves && results.isEmpty) _buildEmptyState(isDark),
                           ],
-                          _buildSearchField(isDark),
-                          const SizedBox(height: 12),
-                          _buildFilters(isDark, categories, wide: contentWidth >= 760),
-                          const SizedBox(height: 8),
-                          if (!showShelves) _buildResultsHeader(isDark, results.length),
-                          if (!showShelves && results.isEmpty) _buildEmptyState(isDark),
-                        ],
+                        ),
                       ),
-                    ),
-                    if (showShelves)
-                      SliverPadding(
-                        padding: padding,
-                        sliver: _buildShelves(categories, catalog, metrics, isDark),
-                      )
-                    else
-                      SliverPadding(
-                        padding: padding,
-                        sliver: _buildResultsGrid(results, metrics, isDark),
-                      ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 28)),
-                  ],
-                );
-              },
+
+                      if (showShelves)
+                        SliverPadding(
+                          padding: padding,
+                          sliver: _buildShelves(categories, catalog, metrics, isDark),
+                        )
+                      else if (results.isNotEmpty)
+                        SliverPadding(
+                          padding: padding,
+                          sliver: _buildResultsGrid(results, metrics, isDark),
+                        ),
+                      SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         );
@@ -191,104 +492,107 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _buildSearchField(bool isDark) {
+    final primary = Theme.of(context).colorScheme.primary;
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: MihrabGlass.glowingBorder(context), width: 1.15),
     );
     return TextField(
+      key: const ValueKey('librarySearchField'),
       controller: _searchCtrl,
+      focusNode: _searchFocus,
       textInputAction: TextInputAction.search,
       style: AppTypography.font(
         fontSize: 13.5,
         color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
       ),
       decoration: InputDecoration(
-        hintText: 'ابحث عن كتاب أو مؤلف أو موضوع',
-        hintStyle: AppTypography.font(fontSize: 12.5, color: isDark ? Colors.white38 : Colors.black38),
-        prefixIcon: Icon(Icons.search_rounded, size: 20, color: isDark ? Colors.white54 : Colors.black45),
+        hintText: 'ابحث عن كتاب أو مؤلف...',
+        hintStyle: AppTypography.font(fontSize: 12.8, color: isDark ? Colors.white54 : Colors.black45),
+        prefixIcon: Icon(Icons.search_rounded, size: 20, color: primary),
         suffixIcon: _searchCtrl.text.isEmpty
             ? null
             : IconButton(
-                icon: const Icon(Icons.clear_rounded, size: 18),
+                icon: const Icon(Icons.close_rounded, size: 18),
                 tooltip: 'مسح البحث',
-                onPressed: _searchCtrl.clear,
+                onPressed: () {
+                  _searchCtrl.clear();
+                  setState(() {});
+                },
               ),
         filled: true,
-        fillColor: isDark ? AppColors.darkCard : Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        fillColor: MihrabGlass.cardFill(context),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         border: border,
         enabledBorder: border,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: primary, width: 1.5),
+        ),
       ),
     );
   }
 
-  /// على الهاتف شريط يُسحب أفقياً؛ على الشاشة العريضة تلتف الأزرار إلى أسطر
-  /// لأن الفأرة لا تسحب الشريط.
-  Widget _buildFilters(bool isDark, List<LibraryCategory> categories, {required bool wide}) {
-    final chips = [
-      _buildChip('الكل', _all, isDark),
-      _buildChip('المفضلة', _favorites, isDark, icon: Icons.star_rounded),
-      _buildChip('على جهازي', _onDevice, isDark, icon: Icons.download_done_rounded),
-      for (final c in categories) _buildChip(c.name, c.id, isDark),
-    ];
-    if (wide) return Wrap(spacing: 8, runSpacing: 8, children: chips);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+  Widget _buildActiveFilterStrip(bool isDark, List<LibraryCategory> categories, int count) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final label = _selectedLabel(categories);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
       child: Row(
         children: [
-          for (final chip in chips) Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: chip),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChip(String label, String key, bool isDark, {IconData? icon}) {
-    final selected = _selected == key;
-    final primary = Theme.of(context).colorScheme.primary;
-    final foreground = selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87);
-
-    return Material(
-      color: selected ? primary : (isDark ? AppColors.darkCard : Colors.white),
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: selected ? primary : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _select(key),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 14, color: selected ? Colors.white : AppColors.goldDark),
-                const SizedBox(width: 5),
-              ],
-              Text(
-                label,
-                style: AppTypography.font(
-                  fontSize: 12.5,
-                  height: 1.3,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                  color: foreground,
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+              decoration: BoxDecoration(
+                color: MihrabGlass.cardFill(context),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: primary.withValues(alpha: isDark ? 0.45 : 0.35),
                 ),
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      '$label • $count',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.font(
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    key: const ValueKey('libraryClearFilterButton'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _select(_all),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: isDark ? Colors.white70 : primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildResultsHeader(bool isDark, int count) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      padding: const EdgeInsets.only(top: 4, bottom: 2),
       child: Text(
-        _searchQuery.isEmpty ? '$count كتاباً' : '$count نتيجة',
+        '$count نتيجة',
         style: AppTypography.font(
-          fontSize: 12,
+          fontSize: 12.2,
           fontWeight: FontWeight.bold,
           color: isDark ? Colors.white60 : Colors.black54,
         ),
@@ -417,113 +721,62 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
-/// لافتة المكتبة: العنوان وعدد الكتب وحالة المزامنة.
-class _LibraryBanner extends StatelessWidget {
-  final int bookCount;
+/// زر أيقونة زجاجي مربع الزوايا لشريط المكتبة العلوي (الفرز والبحث).
+class _LibraryHeaderIconPill extends StatelessWidget {
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+  final Widget child;
 
-  /// «في الحديث والتفسير والسيرة…» من التصنيفات الموجودة فعلاً في الفهرس.
-  final String subjects;
-  final bool isSyncing;
-
-  const _LibraryBanner({required this.bookCount, required this.subjects, required this.isSyncing});
-
-  static const Map<String, String> _subjectNames = {
-    'hadith': 'الحديث',
-    'tafsir': 'التفسير',
-    'seerah': 'السيرة',
-    'aqeedah': 'العقيدة',
-    'fiqh': 'الفقه',
-    'usul': 'الأصول',
-    'tazkiyah': 'التزكية',
-    'tarikh': 'التاريخ',
-    'lugha': 'اللغة',
-  };
-
-  /// الكتب تُضاف وتُحذف بلا إصدار، فالنص يُبنى من الفهرس لا يُكتب ثابتاً.
-  static String subjectsOf(List<LibraryCategory> categories) {
-    final names = [
-      for (final c in categories)
-        if (_subjectNames[c.id] case final String name) name,
-    ];
-    return names.isEmpty ? '' : ' في ${names.join(' و')}';
-  }
+  const _LibraryHeaderIconPill({
+    super.key,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: AppColors.sunsetTwilightGradient,
-        borderRadius: AppRadius.card,
-      ),
-      child: Stack(
-        children: [
-          // زخرفة خافتة في طرف اللافتة
-          PositionedDirectional(
-            end: -18,
-            top: -22,
-            bottom: -22,
-            child: Icon(
-              Icons.menu_book_rounded,
-              size: 150,
-              color: Colors.white.withValues(alpha: 0.07),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.goldBright.withValues(alpha: 0.55)),
-                  ),
-                  child: Icon(Icons.local_library_rounded, color: AppColors.goldBright, size: 26),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'المكتبة الشاملة',
-                        style: AppTypography.font(
-                          fontSize: 19,
-                          height: 1.4,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+    final primary = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? primary : MihrabGlass.cardFill(context),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: active ? primary : MihrabGlass.glowingBorder(context),
+                width: 1.2,
+              ),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: primary.withValues(alpha: 0.30),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        isSyncing
-                            ? '$bookCount كتاباً • جارٍ البحث عن كتب جديدة…'
-                            : '$bookCount كتاباً بنصوصها الكاملة$subjects',
-                        style: AppTypography.font(
-                          fontSize: 12,
-                          height: 1.5,
-                          color: Colors.white.withValues(alpha: 0.88),
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                    ]
+                  : null,
             ),
+            child: child,
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// "تابع القراءة": آخر كتاب قُرئ، والبطاقة كلها زر.
+/// "تابع القراءة": آخر كتاب قُرئ بروح الكروت الزجاجية الموحّدة.
 class _ResumeCard extends StatelessWidget {
   final LibraryBook book;
   final bool isDark;
@@ -536,91 +789,86 @@ class _ResumeCard extends StatelessWidget {
     final lastPage = library.getLastReadPage(book.id);
     final progress = library.getProgress(book.id, book.totalPages);
     final primary = Theme.of(context).colorScheme.primary;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: AppColors.goldDark.withValues(alpha: 0.4)),
-    );
 
-    return Material(
-      color: isDark ? AppColors.darkCard : const Color(0xFFFBF8F1),
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openLibraryBook(context, book),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              RealisticBookCover(
-                book: book,
-                width: 50,
-                height: 50 / RealisticBookCover.aspectRatio,
-                showRibbon: false,
-                elevation: 3,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'تابع القراءة',
-                      style: AppTypography.font(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.goldDark,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      book.shortTitle,
-                      style: AppTypography.font(
-                        fontSize: 15,
-                        height: 1.4,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 4,
-                        backgroundColor: isDark ? Colors.white12 : Colors.black12,
-                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.goldDark),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'صفحة $lastPage من ${book.totalPages} • ${(progress * 100).round()}%',
-                      style: AppTypography.font(
-                        fontSize: 10.5,
-                        color: isDark ? Colors.white54 : Colors.black54,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
-                child: const Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
-              ),
-            ],
+    return MihrabGlassCard(
+      borderRadius: 18,
+      padding: const EdgeInsets.all(12),
+      onTap: () => openLibraryBook(context, book),
+      child: Row(
+        children: [
+          RealisticBookCover(
+            book: book,
+            width: 48,
+            height: 48 / RealisticBookCover.aspectRatio,
+            showRibbon: false,
+            elevation: 3,
           ),
-        ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'تابع القراءة',
+                  style: AppTypography.font(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  book.shortTitle,
+                  style: AppTypography.font(
+                    fontSize: 14.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    backgroundColor: isDark ? Colors.white12 : Colors.black12,
+                    valueColor: AlwaysStoppedAnimation<Color>(primary),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'صفحة $lastPage من ${book.totalPages} • ${(progress * 100).round()}%',
+                  style: AppTypography.font(
+                    fontSize: 10.5,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: primary,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// عنوان رف: اسم التصنيف وعدد كتبه.
+/// عنوان رف: اسم التصنيف وعدد كتبه بلمسة ثيم محراب الموحّدة.
 class _ShelfHeader extends StatelessWidget {
   final String title;
   final int count;
@@ -634,18 +882,25 @@ class _ShelfHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     final textColor = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
     return Row(
       children: [
         Container(
           width: 4,
-          height: 18,
+          height: 19,
           decoration: BoxDecoration(
-            color: AppColors.goldDark,
-            borderRadius: BorderRadius.circular(2),
+            color: primary,
+            borderRadius: BorderRadius.circular(3),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withValues(alpha: 0.45),
+                blurRadius: 6,
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 9),
+        const SizedBox(width: 10),
         // العنوان يأخذ ما يحتاجه حتى حدود المتاح، والعدّاد ملاصق له
         Expanded(
           child: Row(
@@ -653,24 +908,33 @@ class _ShelfHeader extends StatelessWidget {
               Flexible(
                 child: Text(
                   title,
-                  style: AppTypography.font(fontSize: 16, height: 1.4, fontWeight: FontWeight.bold, color: textColor),
+                  style: AppTypography.font(
+                    fontSize: 16,
+                    height: 1.35,
+                    fontWeight: FontWeight.w800,
+                    color: textColor,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
                 decoration: BoxDecoration(
-                  color: textColor.withValues(alpha: 0.08),
+                  color: primary.withValues(alpha: isDark ? 0.16 : 0.10),
                   borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: primary.withValues(alpha: isDark ? 0.35 : 0.24),
+                    width: 0.8,
+                  ),
                 ),
                 child: Text(
                   '$count',
                   style: AppTypography.font(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: textColor.withValues(alpha: 0.7),
+                    fontSize: 11.2,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white.withValues(alpha: 0.90) : primary,
                   ),
                 ),
               ),

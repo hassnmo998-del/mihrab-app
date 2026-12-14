@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../../core/theme/app_theme.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/developer_chat_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// «تواصل مع المطوّر»: محادثة نصية، ٣ رسائل ويزيد لك رسالة مع كل ردّ.
+/// «تواصل مع المطوّر» بالتصميم الزجاجي الموحّد: محادثة نصية، ٣ رسائل ويزيد لك رسالة مع كل ردّ.
 class DeveloperChatTab extends StatefulWidget {
   /// تُحقن في الاختبارات بلا شبكة.
   final Future<DevThread> Function()? load;
@@ -112,162 +114,327 @@ class _DeveloperChatTabState extends State<DeveloperChatTab> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final t = _thread;
     final canWrite = (t?.remaining ?? 0) > 0;
+
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
+        constraints: const BoxConstraints(maxWidth: 720),
         child: Column(
           children: [
+            // بطاقة ترحيبية زجاجية أنيقة للتواصل المباشر
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.terracottaPrimary.withValues(alpha: isDark ? 0.14 : 0.08),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.terracottaPrimary.withValues(alpha: 0.25)),
-                ),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: AdminCalmCard(
+                key: const ValueKey('devChatIntroCard'),
+                borderRadius: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   children: [
-                    Icon(Icons.support_agent_rounded, color: AppColors.terracottaPrimary, size: 30),
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: MihrabGlass.cardFill(context, highlighted: true),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: MihrabGlass.glowingBorder(context, highlighted: true),
+                          width: 1.1,
+                        ),
+                      ),
+                      child: Icon(Icons.support_agent_rounded, color: primary, size: 22),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        'واجهتك مشكلة أو تريد ميزة جديدة؟ اكتب لي هنا برسالة نصية وأردّ عليك من نفس المكان.',
-                        style: AppTypography.font(fontSize: 13, height: 1.5),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'تواصل مباشر مع مطوّر محراب',
+                            style: AppTypography.font(
+                              fontSize: 13.8,
+                              fontWeight: FontWeight.w800,
+                              color: textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'واجهتك مشكلة أو تريد ميزة جديدة؟ اكتب لي هنا وأردّ عليك في نفس المحادثة.',
+                            style: AppTypography.font(
+                              fontSize: 12.2,
+                              height: 1.45,
+                              color: textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            Expanded(child: _body(isDark)),
+
+            Expanded(child: _body(context, isDark, primary)),
+
             if (_error != null && t != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: Text(_error!, key: const ValueKey('devChatError'), style: const TextStyle(color: Colors.redAccent, fontSize: 12.5, fontWeight: FontWeight.bold)),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    _error!,
+                    key: const ValueKey('devChatError'),
+                    style: AppTypography.font(
+                      color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ),
-            _composer(isDark, canWrite, t),
+
+            _composer(context, isDark, primary, canWrite, t),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(bool isDark) {
-    if (_loading) return const Center(child: CircularProgressIndicator(strokeWidth: 2.5));
+  Widget _body(BuildContext context, bool isDark, Color primary) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    if (_loading) {
+      return Center(
+        child: CircularProgressIndicator(strokeWidth: 2.5, color: primary),
+      );
+    }
+
     final t = _thread;
     if (t == null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.cloud_off_rounded, size: 40, color: isDark ? Colors.white38 : Colors.black38),
-              const SizedBox(height: 10),
-              Text(
-                _error ?? 'تعذّر الاتصال بالخادم.',
-                key: const ValueKey('devChatUnavailable'),
-                textAlign: TextAlign.center,
-                style: AppTypography.font(fontSize: 13.5, height: 1.5),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() => _loading = true);
-                  _refresh(initial: true);
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('إعادة المحاولة'),
-              ),
-            ],
+          padding: const EdgeInsets.all(20),
+          child: AdminCalmCard(
+            borderRadius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: isDark ? 0.16 : 0.10),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: primary.withValues(alpha: 0.35)),
+                  ),
+                  child: Icon(Icons.cloud_off_rounded, size: 26, color: primary),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _error ?? 'تعذّر الاتصال بالخادم.',
+                  key: const ValueKey('devChatUnavailable'),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.font(
+                    fontSize: 13.8,
+                    fontWeight: FontWeight.w700,
+                    height: 1.5,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: () {
+                    setState(() => _loading = true);
+                    _refresh(initial: true);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('إعادة المحاولة'),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
+
     if (t.messages.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Text(
-            'لا رسائل بعد. اكتب أول رسالة لك.',
-            style: AppTypography.font(fontSize: 14, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+          padding: const EdgeInsets.all(24),
+          child: AdminCalmCard(
+            borderRadius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 34,
+                  color: primary.withValues(alpha: 0.8),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'لا رسائل بعد. اكتب أول رسالة لك.',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.font(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
+
     return ListView.builder(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       itemCount: t.messages.length,
       itemBuilder: (_, i) => _Bubble(message: t.messages[i], isDark: isDark),
     );
   }
 
-  Widget _composer(bool isDark, bool canWrite, DevThread? t) {
+  Widget _composer(
+    BuildContext context,
+    bool isDark,
+    Color primary,
+    bool canWrite,
+    DevThread? t,
+  ) {
     final remaining = t?.remaining ?? 0;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : Colors.white,
-        border: Border(top: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder)),
-      ),
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (t != null)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    canWrite
-                        ? 'المتبقي لك: $remaining ${remaining == 1 ? 'رسالة' : (remaining == 2 ? 'رسالتان' : 'رسائل')}'
-                        : 'استنفدت رسائلك. ستستطيع الكتابة بعد ردّي.',
-                    key: const ValueKey('devChatRemaining'),
-                    style: AppTypography.font(fontSize: 12, fontWeight: FontWeight.bold, color: canWrite ? AppColors.terracottaPrimary : Colors.orange.shade800),
-                  ),
-                ),
-              ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('devChatInput'),
-                    controller: _input,
-                    enabled: canWrite && !_sending,
-                    minLines: 1,
-                    maxLines: 4,
-                    maxLength: DeveloperChatService.maxLength,
-                    textInputAction: TextInputAction.newline,
-                    decoration: InputDecoration(
-                      hintText: 'اكتب رسالتك…',
-                      counterText: '',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: MihrabGlass.cardFill(context),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: MihrabGlass.glowingBorder(context),
+              width: 1.1,
+            ),
+            boxShadow: MihrabGlass.glowShadows(context),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (t != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (canWrite ? primary : const Color(0xFFF59E0B))
+                            .withValues(alpha: isDark ? 0.18 : 0.11),
+                        borderRadius: BorderRadius.circular(AppRadius.rPill),
+                        border: Border.all(
+                          color: (canWrite ? primary : const Color(0xFFF59E0B))
+                              .withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        canWrite
+                            ? 'المتبقي لك: $remaining ${remaining == 1 ? 'رسالة' : (remaining == 2 ? 'رسالتان' : 'رسائل')}'
+                            : 'استنفدت رسائلك. ستستطيع الكتابة بعد ردّي.',
+                        key: const ValueKey('devChatRemaining'),
+                        style: AppTypography.font(
+                          fontSize: 11.6,
+                          fontWeight: FontWeight.w800,
+                          color: canWrite
+                              ? primary
+                              : (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  key: const ValueKey('devChatSend'),
-                  onPressed: canWrite && !_sending ? _send : null,
-                  style: IconButton.styleFrom(backgroundColor: AppColors.terracottaPrimary, foregroundColor: Colors.white, minimumSize: const Size(48, 48)),
-                  icon: _sending
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.send_rounded),
-                  tooltip: 'إرسال',
-                ),
-              ],
-            ),
-          ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('devChatInput'),
+                      controller: _input,
+                      enabled: canWrite && !_sending,
+                      minLines: 1,
+                      maxLines: 4,
+                      maxLength: DeveloperChatService.maxLength,
+                      textInputAction: TextInputAction.newline,
+                      style: AppTypography.font(fontSize: 14, color: textPrimary),
+                      decoration: adminInputDecoration(
+                        context,
+                        label: '',
+                        hint: 'اكتب رسالتك…',
+                      ).copyWith(
+                        labelText: null,
+                        counterText: '',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    key: const ValueKey('devChatSend'),
+                    onPressed: canWrite && !_sending ? _send : null,
+                    style: IconButton.styleFrom(
+                      backgroundColor: primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(46, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                    ),
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 19,
+                            height: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 20),
+                    tooltip: 'إرسال',
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -282,32 +449,93 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     final mine = !message.fromDev;
-    final bg = mine ? AppColors.terracottaPrimary : (isDark ? const Color(0xFF2B2F3A) : const Color(0xFFEFE7DD));
-    final fg = mine ? Colors.white : (isDark ? Colors.white : const Color(0xFF2A1810));
+    final fg = mine
+        ? Colors.white
+        : (isDark ? Colors.white : AppColors.lightTextPrimary);
     final maxW = MediaQuery.sizeOf(context).width * 0.78;
+
     return Align(
-      alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+      alignment: mine
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        constraints: BoxConstraints(maxWidth: maxW > 460 ? 460 : maxW),
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        constraints: BoxConstraints(maxWidth: maxW > 480 ? 480 : maxW),
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
         decoration: BoxDecoration(
-          color: bg,
+          gradient: mine
+              ? LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    primary,
+                    Color.alphaBlend(
+                      Colors.black.withValues(alpha: isDark ? 0.20 : 0.08),
+                      primary,
+                    ),
+                  ],
+                )
+              : null,
+          color: mine ? null : MihrabGlass.cardFill(context, highlighted: true),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(18),
             topRight: const Radius.circular(18),
-            bottomLeft: Radius.circular(mine ? 4 : 18),
-            bottomRight: Radius.circular(mine ? 18 : 4),
+            bottomLeft: Radius.circular(mine ? 5 : 18),
+            bottomRight: Radius.circular(mine ? 18 : 5),
           ),
+          border: Border.all(
+            color: mine
+                ? primary.withValues(alpha: 0.70)
+                : MihrabGlass.glowingBorder(context, highlighted: true),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (mine ? primary : Colors.black).withValues(alpha: isDark ? 0.18 : 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (!mine) Text('المطوّر', style: AppTypography.font(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.terracottaPrimary)),
-            Text(message.body, style: AppTypography.font(fontSize: 14, height: 1.5, color: fg)),
-            const SizedBox(height: 4),
-            Text(DateFormat('d/M  HH:mm').format(message.at), style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.7))),
+            if (!mine) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                margin: const EdgeInsets.only(bottom: 5),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(AppRadius.rPill),
+                ),
+                child: Text(
+                  'المطوّر',
+                  style: AppTypography.font(
+                    fontSize: 10.6,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+              ),
+            ],
+            Text(
+              message.body,
+              style: AppTypography.font(
+                fontSize: 14,
+                height: 1.55,
+                color: fg,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              DateFormat('d/M  HH:mm').format(message.at),
+              style: AppTypography.font(
+                fontSize: 10,
+                color: fg.withValues(alpha: 0.72),
+              ),
+            ),
           ],
         ),
       ),

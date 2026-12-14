@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../models/quran_reciter.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/quran_audio_service.dart';
 import 'quran_tv_recitation_view.dart';
 
@@ -85,16 +86,20 @@ class _QuranAudioBarState extends State<QuranAudioBar> {
       builder: (context, tag, _) {
         if (tag == null && widget.onStart == null) return const SizedBox.shrink();
 
+        final primary = Theme.of(context).colorScheme.primary;
         return Container(
           margin: widget.margin,
           decoration: BoxDecoration(
-            color: widget.isDark ? AppColors.darkCard : AppColors.lightCard,
+            color: MihrabGlass.cardFill(context),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
+            border: Border.all(
+              color: primary.withValues(alpha: widget.isDark ? 0.34 : 0.25),
+              width: 1.1,
+            ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: widget.isDark ? 0.25 : 0.05),
-                blurRadius: 8,
+                color: primary.withValues(alpha: widget.isDark ? 0.08 : 0.05),
+                blurRadius: 10,
                 offset: const Offset(0, 2),
               ),
             ],

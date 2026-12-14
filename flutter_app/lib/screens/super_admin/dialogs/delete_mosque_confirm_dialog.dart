@@ -1,10 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/theme/app_theme.dart';
 import '../../../../models/models.dart';
 import '../../../../services/data_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
+/// نافذة تأكيد حذف جامع بالكامل بالتصميم الزجاجي السفلي مع عدّاد الأمان (10 ثوانٍ).
 class DeleteMosqueConfirmDialog extends StatefulWidget {
   final Mosque mosque;
 
@@ -13,8 +17,18 @@ class DeleteMosqueConfirmDialog extends StatefulWidget {
     required this.mosque,
   });
 
+  static Future<bool?> show(BuildContext context, Mosque mosque) {
+    return showMihrabGlassSheet<bool>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => DeleteMosqueConfirmDialog(mosque: mosque),
+    );
+  }
+
   @override
-  State<DeleteMosqueConfirmDialog> createState() => _DeleteMosqueConfirmDialogState();
+  State<DeleteMosqueConfirmDialog> createState() =>
+      _DeleteMosqueConfirmDialogState();
 }
 
 class _DeleteMosqueConfirmDialogState extends State<DeleteMosqueConfirmDialog> {
@@ -31,17 +45,9 @@ class _DeleteMosqueConfirmDialogState extends State<DeleteMosqueConfirmDialog> {
   void _startCountdown() {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_secondsLeft > 1) {
-        if (mounted) {
-          setState(() {
-            _secondsLeft--;
-          });
-        }
+        if (mounted) setState(() => _secondsLeft--);
       } else {
-        if (mounted) {
-          setState(() {
-            _secondsLeft = 0;
-          });
-        }
+        if (mounted) setState(() => _secondsLeft = 0);
         timer.cancel();
       }
     });
@@ -57,203 +63,163 @@ class _DeleteMosqueConfirmDialogState extends State<DeleteMosqueConfirmDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final danger =
+        isDark ? const Color(0xFFD97E7E) : const Color(0xFFC53B3B);
+    final warnColor =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
     final mosque = widget.mosque;
 
-    return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF1E1E24) : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.4), width: 1.5),
-      ),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      title: Row(
+    return MihrabGlassSheetContainer(
+      title: 'حذف الجامع بالكامل',
+      icon: Icons.warning_amber_rounded,
+      accentColor: danger,
+      showCloseButton: !_isDeleting,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.redAccent.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.redAccent,
-              size: 28,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
+          AdminCalmCard(
+            borderRadius: 14,
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'تحذير شديد الخطورة!',
+                  mosque.name,
                   style: AppTypography.font(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.redAccent,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
                   ),
                 ),
-                Text(
-                  'حذف جامع بالكامل مع كافة بياناته',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.white60 : Colors.black54,
+                if (mosque.city.isNotEmpty ||
+                    (mosque.address?.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    '${mosque.city}${(mosque.address?.isNotEmpty ?? false) ? ' • ${mosque.address}' : ''}',
+                    style: AppTypography.font(
+                      fontSize: 12,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
+                if (mosque.accessCode.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'كود الإدارة: ${mosque.accessCode}',
+                    style: AppTypography.font(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'سيتم مسح ما يلي نهائياً بلا إمكانية للتراجع:',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: danger,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _bullet('كافة الشيوخ والمعلمات والحلقات والفعاليات التابعة للمسجد.',
+              textSecondary, danger),
+          _bullet('سجلات الطلاب والتسميع والنقاط والحضور والجوائز.',
+              textSecondary, danger),
+          _bullet('السجلات السحابية في Supabase وجلسات الدخول على هذا الجهاز.',
+              textSecondary, danger),
+          const SizedBox(height: 14),
+          if (_secondsLeft > 0) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.timer_outlined, size: 15, color: warnColor),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'يتفعّل زر الحذف بعد $_secondsLeft ثوانٍ',
+                    style: AppTypography.font(
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w800,
+                      color: warnColor,
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 8),
-            // بطاقة تفاصيل المسجد المراد حذفه
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey[100],
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.mosque, size: 20, color: AppColors.emeraldPrimary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          mosque.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  if ((mosque.address?.isNotEmpty ?? false) || mosque.city.isNotEmpty)
-                    Text(
-                      '${mosque.city} - ${mosque.address ?? ""}',
-                      style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black54),
-                    ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black12,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'كود المسجد: ${mosque.accessCode}',
-                      style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 12),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (10 - _secondsLeft) / 10.0,
+                backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                valueColor: AlwaysStoppedAnimation<Color>(warnColor),
+                minHeight: 4,
               ),
             ),
-            const SizedBox(height: 16),
-            // قائمة ما سيتم حذفه وتطهيره
+          ] else
             Text(
-              '⚠️ سيتم استئصال ومسح ما يلي نهائياً:',
-              style: AppTypography.font(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.redAccent),
-            ),
-            const SizedBox(height: 8),
-            _buildBulletItem('كافة الشيوخ والمعلمات التابعين للمسجد.', isDark),
-            _buildBulletItem('كافة الحلقات القرآنية والمسابقات والفعاليات.', isDark),
-            _buildBulletItem('سجلات الطلاب بالكامل وتاريخ التسميع والنقاط والحضور.', isDark),
-            _buildBulletItem('أي جلسات دخول نشطة أو محفوظة لهذا الجامع على هذا الجهاز.', isDark),
-            _buildBulletItem('حذف السجلات سحابياً من خوادم Supabase فوراً.', isDark),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                '⛔ هذا الإجراء نهائي ولا يمكن التراجع عنه أو استعادة البيانات بعد تأكيده إطلاقاً.',
-                style: TextStyle(color: Colors.redAccent, fontSize: 11, fontWeight: FontWeight.w600),
-                textAlign: TextAlign.center,
+              'يمكنك الآن تأكيد الحذف النهائي إن كنت متأكداً تماماً.',
+              textAlign: TextAlign.center,
+              style: AppTypography.font(
+                fontSize: 12.2,
+                fontWeight: FontWeight.w700,
+                color: danger,
               ),
             ),
-            const SizedBox(height: 16),
-            // مؤقت العد التنازلي (10 ثوانٍ)
-            if (_secondsLeft > 0)
-              Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.timer_outlined, size: 16, color: Colors.orange),
-                      const SizedBox(width: 6),
-                      Text(
-                        'يرجى القراءة بتمعّن، زر التأكيد سيتفعّل بعد: $_secondsLeft ثوانٍ',
-                        style: const TextStyle(fontSize: 12, color: Colors.orange, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: (10 - _secondsLeft) / 10.0,
-                      backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.orange),
-                      minHeight: 4,
-                    ),
-                  ),
-                ],
-              )
-            else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.check_circle_outline, size: 16, color: Colors.redAccent),
-                  const SizedBox(width: 6),
-                  Text(
-                    'أنت الآن مؤهل لتأكيد الحذف إذا كنت متأكداً تماماً',
-                    style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black87),
-                  ),
-                ],
-              ),
-          ],
-        ),
+        ],
       ),
       actions: [
         TextButton(
-          onPressed: _isDeleting ? null : () => Navigator.pop(context),
-          child: const Text('إلغاء وتراجع'),
+          onPressed: _isDeleting ? null : () => Navigator.pop(context, false),
+          child: Text(
+            'إلغاء وتراجع',
+            style: AppTypography.font(
+              fontSize: 13.2,
+              fontWeight: FontWeight.w700,
+              color: textSecondary,
+            ),
+          ),
         ),
-        ElevatedButton(
+        ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: _secondsLeft == 0 ? Colors.redAccent : Colors.grey[700],
+            backgroundColor: _secondsLeft == 0 ? danger : Colors.grey.shade700,
             foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            elevation: 0,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
           ),
           onPressed: (_secondsLeft > 0 || _isDeleting)
               ? null
               : () async {
                   setState(() => _isDeleting = true);
                   final data = context.read<DataService>();
-                  final scaffoldMessenger = ScaffoldMessenger.of(context);
+                  final messenger = ScaffoldMessenger.of(context);
                   final navigator = Navigator.of(context);
                   final mosqueName = mosque.name;
 
                   try {
-                    await data.deleteMosqueCompletely(mosque.id, fallback: mosque);
+                    await data.deleteMosqueCompletely(
+                      mosque.id,
+                      fallback: mosque,
+                    );
                     if (mounted) {
                       navigator.pop(true);
-                      scaffoldMessenger.showSnackBar(
+                      messenger.showSnackBar(
                         SnackBar(
-                          content: Text('تم حذف جامع ($mosqueName) وكافة بياناته نهائياً بنجاح 🗑️'),
+                          content: Text(
+                            'تم حذف جامع ($mosqueName) وكافة بياناته نهائياً',
+                          ),
                           backgroundColor: Colors.redAccent,
+                          behavior: SnackBarBehavior.floating,
                           duration: const Duration(seconds: 4),
                         ),
                       );
@@ -261,50 +227,58 @@ class _DeleteMosqueConfirmDialogState extends State<DeleteMosqueConfirmDialog> {
                   } catch (e) {
                     if (mounted) {
                       setState(() => _isDeleting = false);
-                      scaffoldMessenger.showSnackBar(
+                      messenger.showSnackBar(
                         SnackBar(content: Text('حدث خطأ أثناء الحذف: $e')),
                       );
                     }
                   }
                 },
-          child: _isDeleting
+          icon: _isDeleting
               ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.delete_forever, size: 18),
-                    const SizedBox(width: 6),
-                    Text(
-                      _secondsLeft > 0
-                          ? 'انتظر ($_secondsLeft ث)...'
-                          : 'أنا متأكد، احذف الجامع نهائياً',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+              : const Icon(Icons.delete_forever_outlined, size: 17),
+          label: Text(
+            _secondsLeft > 0
+                ? 'انتظر ($_secondsLeft ث)...'
+                : 'تأكيد الحذف النهائي',
+            style: AppTypography.font(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildBulletItem(String text, bool isDark) {
+  Widget _bullet(String text, Color textColor, Color dotColor) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('• ', style: TextStyle(color: Colors.redAccent, fontSize: 14, fontWeight: FontWeight.bold)),
+          Text(
+            '• ',
+            style: AppTypography.font(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: dotColor,
+            ),
+          ),
           Expanded(
             child: Text(
               text,
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white70 : Colors.black87,
-                height: 1.3,
+              style: AppTypography.font(
+                fontSize: 12.2,
+                height: 1.4,
+                color: textColor,
               ),
             ),
           ),

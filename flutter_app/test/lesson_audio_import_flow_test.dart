@@ -124,7 +124,7 @@ void main() {
         onImport: () => imported++,
       )));
 
-      expect(find.text('بدء الدرس 🎙️'), findsOneWidget);
+      expect(find.text('بدء الدرس'), findsOneWidget);
       expect(find.text('رفع ملف صوتي'), findsOneWidget);
 
       await tester.tap(find.byKey(LessonRecordSplitButton.recordKey));
@@ -136,8 +136,8 @@ void main() {
     testWidgets('الدرس جارٍ: نصف التسجيل يصير «متابعة البث» ونصف الرفع يبقى', (tester) async {
       await tester.pumpWidget(host(LessonRecordSplitButton(isLive: true, onRecord: () {}, onImport: () {})));
 
-      expect(find.text('متابعة البث 🔴'), findsOneWidget);
-      expect(find.text('بدء الدرس 🎙️'), findsNothing);
+      expect(find.text('متابعة البث'), findsOneWidget);
+      expect(find.text('بدء الدرس'), findsNothing);
       expect(find.text('رفع ملف صوتي'), findsOneWidget);
     });
 
@@ -191,23 +191,37 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('مدير المسجد يرى النصفين على درسه', (tester) async {
+    testWidgets('مدير المسجد يرى النصفين داخل تفاصيل درسه عند النقر على الكرت', (tester) async {
       final mosque = newMosque();
-      lesson(mosque);
+      final ev = lesson(mosque);
       signInAdmin(mosque);
 
       await pumpDiscover(tester);
 
+      // المدير بدون جلسة شيخ لهذا الدرس يرى اسم الشيخ الحقيقي على الكرت (لا «درسك» لكل الجامع)
+      expect(find.byKey(ValueKey('lessonSpeaker-${ev.id}')), findsOneWidget);
+      expect(find.text('درسك'), findsNothing);
+      expect(find.text('الشيخ أحمد'), findsOneWidget);
+
+      await tester.tap(find.byKey(ValueKey('lessonCard-${ev.id}')));
+      await tester.pumpAndSettle();
+
       expect(find.byType(LessonRecordSplitButton), findsOneWidget);
       expect(find.text('رفع ملف صوتي'), findsOneWidget);
-      expect(find.text('بدء الدرس 🎙️'), findsOneWidget);
+      expect(find.text('بدء الدرس'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('الزائر لا يرى أيّاً منهما', (tester) async {
-      lesson(newMosque());
+    testWidgets('الزائر لا يرى أيّاً منهما حتى عند فتح تفاصيل الدرس', (tester) async {
+      final ev = lesson(newMosque());
 
       await pumpDiscover(tester);
+
+      expect(find.byType(LessonRecordSplitButton), findsNothing);
+      expect(find.text('رفع ملف صوتي'), findsNothing);
+
+      await tester.tap(find.byKey(ValueKey('lessonCard-${ev.id}')));
+      await tester.pumpAndSettle();
 
       expect(find.byType(LessonRecordSplitButton), findsNothing);
       expect(find.text('رفع ملف صوتي'), findsNothing);

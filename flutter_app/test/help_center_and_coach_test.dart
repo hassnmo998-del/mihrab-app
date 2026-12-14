@@ -36,27 +36,37 @@ void main() {
     await tester.pump();
 
     expect(find.text('تعلّم استخدام التطبيق'), findsOneWidget);
-    expect(find.text('تعرّف على محراب'), findsOneWidget);
-    for (final v in HelpVideos.general) {
+    expect(find.text('دليل الإدارات والرتب'), findsOneWidget);
+    final adminHeaderDy = tester.getTopLeft(find.text('دليل الإدارات والرتب')).dy;
+    for (final v in HelpVideos.admin) {
       await tester.scrollUntilVisible(find.byKey(ValueKey('helpCard_${v.id}')), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text(v.title), findsWidgets);
       expect(find.text(v.description), findsOneWidget);
     }
-    await tester.scrollUntilVisible(find.text('دليل الإدارات والرتب'), 300, scrollable: find.byType(Scrollable).first);
-    for (final v in HelpVideos.admin) {
+    await tester.scrollUntilVisible(find.text('تعرّف على محراب'), 300, scrollable: find.byType(Scrollable).first);
+    expect(tester.getTopLeft(find.text('تعرّف على محراب')).dy, greaterThan(adminHeaderDy));
+    for (final v in HelpVideos.general) {
       await tester.scrollUntilVisible(find.byKey(ValueKey('helpCard_${v.id}')), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text(v.title), findsWidgets);
       expect(find.text(v.description), findsOneWidget);
     }
     // فتح الشاشة يوقف وميض الزر
     expect(HelpState.instance.opened, isTrue);
   });
 
-  testWidgets('فيديو لا يُشغَّل على جهاز بلا مشغّل: رسالة واضحة لا انهيار', (tester) async {
+  testWidgets('بطاقات الشرح مطوية افتراضياً وتفتح عند النقر، وبلا مشغّل تعرض رسالة واضحة', (tester) async {
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(const HelpCenterScreen()));
     await tester.pump();
+    // الفيديوهات مطوية افتراضياً حتى يفتح المستخدم الكرت
+    expect(find.byKey(const ValueKey('helpVideoPoster')), findsNothing);
+    final firstToggle = find.byKey(ValueKey('helpCardToggle_${HelpVideos.admin.first.id}'));
+    await tester.ensureVisible(firstToggle);
+    await tester.tap(firstToggle);
+    await tester.pumpAndSettle();
+
     await tester.ensureVisible(find.byKey(const ValueKey('helpVideoPoster')).first);
     await tester.tap(find.byKey(const ValueKey('helpVideoPoster')).first);
     await tester.pump();
@@ -84,11 +94,12 @@ void main() {
     expect(HelpState.instance.shouldPulse, isFalse);
   });
 
-  testWidgets('ردّ جديد من المطوّر يُظهر نقطة حمراء على الزر ويعيد الوميض', (tester) async {
+  testWidgets('ردّ جديد من المطوّر لا يُظهر نقطة حمراء على زر «؟» (تنبيه الرد حصراً على الإعدادات)', (tester) async {
     HelpState.instance.resetForTest(loaded: true, opened: true, unreadReply: true);
     await tester.pumpWidget(app(Scaffold(appBar: AppBar(actions: const [HelpAppBarButton()]))));
-    expect(HelpState.instance.shouldPulse, isTrue);
-    expect(find.byTooltip('تعلّم الاستخدام (لديك ردّ جديد من المطوّر)'), findsOneWidget);
+    expect(HelpState.instance.shouldPulse, isFalse);
+    expect(find.byTooltip('تعلّم استخدام التطبيق'), findsOneWidget);
+    expect(find.byTooltip('تعلّم الاستخدام (لديك ردّ جديد من المطوّر)'), findsNothing);
   });
 
   testWidgets('نافذة التعريف الأولى: تظهر مرة واحدة، تخطّيها يحفظها، وفتحها يذهب إلى التعلّم', (tester) async {

@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_app/core/di/injection.dart';
+import 'package:flutter_app/core/theme/app_theme.dart';
+import 'package:flutter_app/data/help_videos_data.dart';
 import 'package:flutter_app/main.dart';
 import 'package:flutter_app/models/models.dart';
 import 'package:flutter_app/presentation/blocs/blocs.dart';
+import 'package:flutter_app/screens/admin/widgets/admin_glass_sheets.dart';
 import 'package:flutter_app/screens/management_portal/management_portal_screen.dart';
 import 'package:flutter_app/services/data_service.dart';
 
@@ -95,5 +98,98 @@ void main() {
     );
     await tester.pump();
     expect(find.text('الطالب وولي الأمر'), findsOneWidget);
+  });
+
+  testWidgets('بوابة التفويض: كروت زجاجية بلا فواصل وبلا إظهار الأكواد، وزر قفل الكل يفتح نافذة تأكيد زجاجية',
+      (tester) async {
+    data.setRoleSession(session('sheikh', 'SHK-991'));
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final sapphireTheme = AppTheme.buildTheme(isDark: true, paletteId: 'sapphire');
+    addTearDown(() => AppTheme.buildTheme(isDark: false));
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DataService>.value(
+        value: data,
+        child: MaterialApp(
+          theme: sapphireTheme,
+          builder: (context, child) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.15)),
+              child: child!,
+            ),
+          ),
+          home: const ManagementPortalScreen(bottomPadding: 90),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // التدرّج العلوي حاضر، والجمل الزائدة أُزيلت بالكامل
+    expect(find.byKey(const ValueKey('portalHeaderGradient')), findsOneWidget);
+    expect(find.text('بوابة الإدارة والتفويض'), findsOneWidget);
+    expect(find.text('الفتح التدريجي'), findsNothing);
+    expect(find.text('بطاقات التفويض والاعتماد الإداري'), findsNothing);
+    expect(find.textContaining('توجد جلسات مفوضة'), findsNothing);
+    expect(find.text('قفل الكل'), findsOneWidget);
+
+    // الرتب الخمس داخل كروت زجاجية هادئة (AdminCalmCard) وبلا فواصل وبلا إظهار الكود من الخارج
+    expect(find.byType(AdminCalmCard), findsNWidgets(5));
+    expect(find.byKey(const ValueKey('portalTopDivider')), findsNothing);
+    expect(find.byKey(const ValueKey('portalBottomDivider')), findsNothing);
+    for (var i = 1; i <= 4; i++) {
+      expect(find.byKey(ValueKey('portalDivider_$i')), findsNothing);
+    }
+    expect(find.textContaining('SHK-991'), findsNothing);
+    expect(find.text('الحساب المعتمد: اختبار sheikh'), findsOneWidget);
+    for (final id in [
+      HelpVideoIds.mosqueAdmin,
+      HelpVideoIds.sheikh,
+      HelpVideoIds.parent,
+      HelpVideoIds.cashier,
+      HelpVideoIds.women,
+    ]) {
+      expect(find.byKey(ValueKey('portalVideo_$id')), findsOneWidget);
+    }
+
+    // الرتبة الفعالة بلا تظليل/إضاءة خلفية زائدة وتكتفي بشارة «مفوض ومفتوح»
+    expect(find.byKey(const ValueKey('portalRoleSection_sheikh')), findsOneWidget);
+    expect(find.text('مفوض ومفتوح'), findsOneWidget);
+
+    // النقر على «قفل» لرتبة واحدة لا يقفل فوراً بل يطلب تأكيداً زجاجياً
+    final singleLock = find.text('قفل');
+    await tester.ensureVisible(singleLock);
+    await tester.tap(singleLock);
+    await tester.pumpAndSettle();
+    expect(find.text('تأكيد قفل الرتبة'), findsOneWidget);
+    expect(data.getSessionForRole('sheikh'), isNotNull);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(data.getSessionForRole('sheikh'), isNotNull);
+
+    // النقر على «قفل الكل» لا يقفل فوراً، بل يفتح نافذة التأكيد الزجاجية
+    final lockAllBtn = find.byKey(const ValueKey('portalLockAllButton'));
+    await tester.ensureVisible(lockAllBtn);
+    await tester.tap(lockAllBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('portalLockAllConfirmSheet')), findsOneWidget);
+    expect(data.getSessionForRole('sheikh'), isNotNull);
+
+    // الإلغاء يُبقي الجلسة
+    await tester.tap(find.byKey(const ValueKey('portalLockAllCancel')));
+    await tester.pumpAndSettle();
+    expect(data.getSessionForRole('sheikh'), isNotNull);
+
+    // التأكيد يُنهي الجلسات ويُخفي زر قفل الكل
+    await tester.tap(find.byKey(const ValueKey('portalLockAllButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('portalLockAllConfirm')));
+    await tester.pumpAndSettle();
+    expect(data.getSessionForRole('sheikh'), isNull);
+    expect(find.byKey(const ValueKey('portalLockAllButton')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -8,9 +8,26 @@ import 'package:flutter/material.dart';
 class ThemeCubit extends Cubit<ThemeState> {
   final DataService _dataService;
 
+  static const double minFontScale = 0.85;
+  static const double maxMobileFontScale = 1.0;
+  static const double maxDesktopFontScale = 1.15;
+
+  /// يضبط مقياس الخط حسب عرض الشاشة:
+  /// - الهاتف (< 600px): أقصاه 1.0 (صغير أو كبير).
+  /// - الحاسوب/الشاشات الواسعة (>= 600px): يسمح حتى 1.15 (صغير أو متوسط أو كبير).
+  static double clampScaleForWidth(double scale, double width) {
+    final maxAllowed =
+        width >= 600 ? maxDesktopFontScale : maxMobileFontScale;
+    return scale.clamp(minFontScale, maxAllowed);
+  }
+
   /// الثيم الذي كان مختاراً قبل دخول الجهاز «الحالة النسائية». وجود المفتاح معناه أن
   /// التحويل إلى الزهري جرى مرة، فلا يُعاد ولو غيّرت المستخدمة الثيم بيدها بعده.
   static const String paletteBeforeWomenKey = 'palette_before_women';
+
+  /// ترحيل لمرة واحدة عند التحديث إلى الحلة الجديدة: يضبط الجميع (بمن فيهم القسم النسائي)
+  /// على الوضع الداكن مع باقة التيراكوتا الشامي، ثم يترك لهم كامل الحرية في التغيير بعدها.
+  static const String v2DefaultThemeAppliedKey = 'v2_default_theme_terracotta_dark_v1';
 
   bool? _womenMode;
   Future<void> _womenSync = Future<void>.value();
@@ -70,14 +87,32 @@ class ThemeCubit extends Cubit<ThemeState> {
   Future<void> _initTheme() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final isDark = prefs.getBool('is_dark_mode') ?? _dataService.isDarkMode;
+      final v2Applied = prefs.getBool(v2DefaultThemeAppliedKey) ?? false;
+
+      bool isDark;
+      String paletteId;
+      if (!v2Applied) {
+        isDark = true;
+        paletteId = 'terracotta';
+        await prefs.setBool('is_dark_mode', true);
+        await prefs.setString('palette_id', 'terracotta');
+        await prefs.setBool(v2DefaultThemeAppliedKey, true);
+        // يشمل الأجهزة الموجودة مسبقاً في القسم النسائي فلا يعيدها فوراً إلى الزهري
+        if (_dataService.isWomenMode && prefs.getString(paletteBeforeWomenKey) == null) {
+          await prefs.setString(paletteBeforeWomenKey, 'terracotta');
+        }
+      } else {
+        isDark = prefs.getBool('is_dark_mode') ?? _dataService.isDarkMode;
+        paletteId = prefs.getString('palette_id') ?? 'terracotta';
+      }
+
       final rawScale = prefs.getDouble('font_scale') ?? 1.0;
-      final fontScale = rawScale > 1.15 ? 1.15 : rawScale;
+      final fontScale = rawScale.clamp(minFontScale, maxDesktopFontScale);
       final fontFamily = prefs.getString('font_family') ?? 'Amiri';
-      final paletteId = prefs.getString('palette_id') ?? 'terracotta';
       AppColors.currentPaletteId = paletteId;
       AppColors.isDarkMode = isDark;
       AppTypography.currentFontFamily = fontFamily;
+      _dataService.setDarkMode(isDark);
 
       emit(state.copyWith(
         isDark: isDark,
@@ -111,9 +146,7 @@ class ThemeCubit extends Cubit<ThemeState> {
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
     ));
 
-    if (_dataService.isDarkMode != isDark) {
-      _dataService.toggleTheme();
-    }
+    _dataService.setDarkMode(isDark);
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -122,7 +155,7 @@ class ThemeCubit extends Cubit<ThemeState> {
   }
 
   void setFontScale(double scale) async {
-    final effectiveScale = scale > 1.15 ? 1.15 : scale;
+    final effectiveScale = scale.clamp(minFontScale, maxDesktopFontScale);
     emit(state.copyWith(fontScale: effectiveScale));
     try {
       final prefs = await SharedPreferences.getInstance();

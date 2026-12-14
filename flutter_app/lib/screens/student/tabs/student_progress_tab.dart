@@ -1,427 +1,636 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../data/quran_data.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 import '../dialogs/student_juz_modal.dart';
 
+/// قسم «الحفظ والمناهج» للطالب وولي الأمر:
+/// - ملخص عام هادئ للقرآن الكريم.
+/// - شبكة الأجزاء الثلاثين المدمجة (6×5 على الهاتف) قابلة للنقر لعرض تفاصيل كل جزء من الأسفل.
+/// - المناهج والمتون الإضافية (إن وجدت) ثم آخر جلسات التسميع.
 class StudentProgressTab extends StatelessWidget {
   final Student student;
   final List<PointsLog> logs;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const StudentProgressTab({
     super.key,
     required this.student,
     required this.logs,
     required this.isDark,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
-    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDarkTheme ? Colors.white12 : Colors.black12;
+    final theme = Theme.of(context);
+    final effectiveDark = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary =
+        effectiveDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = effectiveDark
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
+
+    final completedColor = effectiveDark
+        ? const Color(0xFF5EB892)
+        : const Color(0xFF2D8561);
+    final inProgressColor = effectiveDark
+        ? const Color(0xFFD8AE62)
+        : const Color(0xFFA6782A);
 
     final overallProg = data.getStudentOverallQuranProgress(student.id);
-    final completedAjzaCount = overallProg['completedAjza'] as int;
-    final totalMemorizedAyahs = overallProg['memorizedAyahs'] as int;
-    final totalAyahs = overallProg['totalAyahs'] as int;
-    final overallPct = ((overallProg['progress'] as double) * 100).toStringAsFixed(1);
+    final completedAjzaCount = (overallProg['completedAjza'] as int?) ?? 0;
+    final totalMemorizedAyahs = (overallProg['memorizedAyahs'] as int?) ?? 0;
+    final totalAyahs = (overallProg['totalAyahs'] as int?) ?? 6236;
+    final overallProgressVal =
+        ((overallProg['progress'] as double?) ?? 0.0).clamp(0.0, 1.0);
+    final overallPct = (overallProgressVal * 100).toStringAsFixed(
+      overallProgressVal == 0 || overallProgressVal == 1 ? 0 : 1,
+    );
 
-    return RefreshIndicator(
-      onRefresh: () => data.syncWithSupabase(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Master Quran Progress Banner (Verve Sunset Twilight Gradient)
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: AppColors.sunsetTwilightGradient,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: AppShadows.heroBanner,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.auto_stories, color: Colors.white, size: 26),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'الإنجاز العام لختم القرآن الكريم',
-                            style: AppTypography.titleBold(context, color: Colors.white, fontSize: 18),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'المجموع الكلي للآيات المتقنة من المصحف الشريف (6,236 آية)',
-                            style: AppTypography.bodyRegular(
-                              context,
-                              color: const Color(0xFFF9EAE1),
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppColors.goldBright,
-                        borderRadius: BorderRadius.circular(AppRadius.rPill),
-                      ),
-                      child: Text(
-                        '$overallPct%',
-                        style: AppTypography.titleBold(
-                          context,
-                          color: AppColors.obsidianEspresso,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: overallProg['progress'] as double,
-                    minHeight: 12,
-                    backgroundColor: Colors.white.withValues(alpha: 0.2),
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.goldBright),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      'تم إتقان $totalMemorizedAyahs من أصل $totalAyahs آية',
-                      style: AppTypography.bodyRegular(context, color: Colors.white, fontSize: 12.5),
-                    ),
-                    Text(
-                      '$completedAjzaCount من 30 جزءاً مكتملاً',
-                      style: AppTypography.titleBold(context, color: const Color(0xFFA7F3D0), fontSize: 12.5),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
+    final subjectProgresses = data.getAllStudentSubjectProgresses(student.id);
+    final recentRecitations =
+        logs.where((l) => l.category == 'memorization').take(6).toList();
 
-          // 30 Ajza Section Header
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Text(
-                'متابعة الحفظ في الأجزاء الثلاثين',
-                style: AppTypography.verveHeaderTitle(context),
-              ),
-              UnifiedBadge(
-                label: '$completedAjzaCount جزء مكتمل من 30',
-                backgroundColor: AppColors.terracottaPrimary.withValues(alpha: 0.1),
-                textColor: AppColors.terracottaPrimary,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'احتساب دقيق للآيات المحفوظة لكل جزء وفق التسميعات المعتمدة من فضيلة الشيخ:',
-            style: AppTypography.verveSubtitle(context),
-          ),
-          const SizedBox(height: 16),
-
-          // The 30 Ajza Open Verve List
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: 30,
-            separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
-            itemBuilder: (context, idx) {
-              final juzNumber = idx + 1;
-              final juzInfo = quranAjzaInfo[idx];
-              final juzProg = data.getStudentJuzProgress(student.id, juzNumber);
-              final count = juzProg['memorizedAyahs'] as int;
-              final total = juzProg['totalAyahs'] as int;
-              final prog = juzProg['progress'] as double;
-              final isComp = juzProg['isCompleted'] as bool;
-              final inProg = !isComp && count > 0;
-              final pctStr = (prog * 100).toStringAsFixed(1);
-              final serialNumber = juzNumber.toString().padLeft(2, '0');
-
-              return InkWell(
-                onTap: () => showStudentJuzModal(context, juzNumber, juzInfo, juzProg, isDarkTheme),
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdminSectionHeader(
+          title: 'الحفظ والمناهج',
+          onBack: onBack,
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => data.syncWithSupabase(),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(16, 6, 16, bottomPadding + 20),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          // 01, 02 Serial Number
-                          SizedBox(
-                            width: 44,
-                            child: Text(
-                              serialNumber,
-                              style: AppTypography.verveNumber(context).copyWith(
-                                color: isComp
-                                    ? AppColors.terracottaPrimary
-                                    : (inProg ? AppColors.goldDark : null),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-
-                          // Juz Name & Starting Ayah
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  juzInfo.name,
-                                  style: AppTypography.verveTitle(context),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  juzInfo.startDescription,
-                                  style: AppTypography.verveSubtitle(context),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // Status Badge
-                          UnifiedBadge(
-                            label: isComp ? 'مكتمل ✨' : (inProg ? '$count / $total آية' : 'لم يبدأ'),
-                            backgroundColor: isComp
-                                ? AppColors.terracottaPrimary.withValues(alpha: 0.1)
-                                : (inProg ? AppColors.gold.withValues(alpha: 0.15) : (isDarkTheme ? Colors.white10 : const Color(0xFFF1F5F9))),
-                            textColor: isComp
-                                ? AppColors.terracottaPrimary
-                                : (inProg ? AppColors.goldDark : (isDarkTheme ? Colors.white60 : AppColors.obsidianEspresso)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: prog,
-                                minHeight: 6,
-                                backgroundColor: isDarkTheme ? Colors.white10 : const Color(0xFFE2E8F0),
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  isComp
-                                      ? AppColors.terracottaPrimary
-                                      : (inProg ? AppColors.gold : Colors.grey.shade400),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            '$pctStr%',
-                            style: AppTypography.bodyRegular(
-                              context,
-                              color: isComp
-                                  ? AppColors.terracottaPrimary
-                                  : (inProg ? AppColors.goldDark : Colors.grey),
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          Divider(height: 1, thickness: 0.8, color: dividerColor),
-          const SizedBox(height: 24),
-
-          // Custom Subjects & Curricula Section
-          Builder(
-            builder: (ctx) {
-              final subjectProgresses = data.getAllStudentSubjectProgresses(student.id);
-              if (subjectProgresses.isEmpty) return const SizedBox.shrink();
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'المناهج والمتون الإضافية 📚',
-                    style: AppTypography.verveHeaderTitle(context),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'متابعة إنجاز الأحاديث والمتون والمنظومات العلمية:',
-                    style: AppTypography.verveSubtitle(context),
-                  ),
-                  const SizedBox(height: 14),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: subjectProgresses.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
-                    itemBuilder: (context, idx) {
-                      final sp = subjectProgresses[idx];
-                      final track = sp['track'] as RecitationTrack;
-                      final uniqueUnits = sp['uniqueUnitsCount'] as int;
-                      final totalUnits = sp['totalUnits'] as int;
-                      final unitLabel = sp['unitLabel'] as String;
-                      final progress = sp['progress'] as double;
-                      final isCompleted = sp['isCompleted'] as bool;
-                      final pct = (progress * 100).toStringAsFixed(1);
-                      final serial = (idx + 1).toString().padLeft(2, '0');
-
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  // 1. بطاقة ملخص القرآن الكريم الهادئة
+                  AdminCalmCard(
+                    borderRadius: 18,
+                    padding: const EdgeInsets.all(15),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 44,
-                                  child: Text(serial, style: AppTypography.verveNumber(context)),
+                            Expanded(
+                              child: Text(
+                                'القرآن الكريم',
+                                style: AppTypography.font(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: textPrimary,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(track.name, style: AppTypography.verveTitle(context)),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'أنجز $uniqueUnits من أصل $totalUnits $unitLabel',
-                                        style: AppTypography.verveSubtitle(context),
-                                      ),
-                                    ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: completedColor.withValues(
+                                  alpha: effectiveDark ? 0.18 : 0.11,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: completedColor.withValues(
+                                    alpha: effectiveDark ? 0.42 : 0.28,
                                   ),
                                 ),
-                                UnifiedBadge(
-                                  label: isCompleted ? 'مكتمل بحمد الله 🎉' : '$pct%',
-                                  backgroundColor: isCompleted
-                                      ? AppColors.terracottaPrimary.withValues(alpha: 0.1)
-                                      : AppColors.gold.withValues(alpha: 0.15),
-                                  textColor: isCompleted ? AppColors.terracottaPrimary : AppColors.goldDark,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: progress,
-                                minHeight: 6,
-                                backgroundColor: isDarkTheme ? Colors.white10 : const Color(0xFFE2E8F0),
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  isCompleted ? AppColors.terracottaPrimary : AppColors.gold,
+                              ),
+                              child: Text(
+                                '$overallPct%',
+                                style: AppTypography.font(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: completedColor,
                                 ),
                               ),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: overallProgressVal,
+                            minHeight: 8,
+                            backgroundColor: effectiveDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.black.withValues(alpha: 0.07),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              completedColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 10,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              '$totalMemorizedAyahs من أصل $totalAyahs آية',
+                              style: AppTypography.font(
+                                fontSize: 12.4,
+                                fontWeight: FontWeight.w600,
+                                color: textSecondary,
+                              ),
+                            ),
+                            Text(
+                              '$completedAjzaCount من 30 جزءاً',
+                              style: AppTypography.font(
+                                fontSize: 12.4,
+                                fontWeight: FontWeight.w800,
+                                color: completedColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // 2. شبكة الأجزاء الثلاثين المدمجة
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        'الأجزاء الثلاثون',
+                        style: AppTypography.font(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _LegendDot(
+                            color: completedColor,
+                            label: 'متقن',
+                            textColor: textSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          _LegendDot(
+                            color: inProgressColor,
+                            label: 'قيد الحفظ',
+                            textColor: textSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          _LegendDot(
+                            color: textSecondary.withValues(alpha: 0.35),
+                            label: 'لم يبدأ',
+                            textColor: textSecondary,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final crossAxisCount =
+                          constraints.maxWidth >= 560 ? 10 : 6;
+                      return GridView.builder(
+                        key: const ValueKey('studentAjzaGrid'),
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: 30,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: crossAxisCount,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 0.96,
+                        ),
+                        itemBuilder: (context, idx) {
+                          final juzNumber = idx + 1;
+                          final juzInfo = quranAjzaInfo[idx];
+                          final juzProg = data.getStudentJuzProgress(
+                            student.id,
+                            juzNumber,
+                          );
+                          final count = (juzProg['memorizedAyahs'] as int?) ?? 0;
+                          final prog =
+                              ((juzProg['progress'] as double?) ?? 0.0)
+                                  .clamp(0.0, 1.0);
+                          final isComp =
+                              (juzProg['isCompleted'] as bool?) ?? false;
+                          final inProg = !isComp && count > 0;
+
+                          final baseSurface =
+                              effectiveDark ? AppColors.darkCard : Colors.white;
+                          final Color tileFill;
+                          final Color tileBorder;
+                          final Color numberColor;
+
+                          if (isComp) {
+                            tileFill = Color.alphaBlend(
+                              completedColor.withValues(
+                                alpha: effectiveDark ? 0.22 : 0.14,
+                              ),
+                              baseSurface,
+                            );
+                            tileBorder = completedColor.withValues(
+                              alpha: effectiveDark ? 0.55 : 0.42,
+                            );
+                            numberColor = completedColor;
+                          } else if (inProg) {
+                            tileFill = Color.alphaBlend(
+                              inProgressColor.withValues(
+                                alpha: effectiveDark ? 0.20 : 0.13,
+                              ),
+                              baseSurface,
+                            );
+                            tileBorder = inProgressColor.withValues(
+                              alpha: effectiveDark ? 0.52 : 0.40,
+                            );
+                            numberColor = inProgressColor;
+                          } else {
+                            tileFill = Color.alphaBlend(
+                              primary.withValues(
+                                alpha: effectiveDark ? 0.05 : 0.03,
+                              ),
+                              baseSurface,
+                            );
+                            tileBorder = primary.withValues(
+                              alpha: effectiveDark ? 0.20 : 0.14,
+                            );
+                            numberColor = textSecondary;
+                          }
+
+                          return Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: ValueKey('studentJuzTile_$juzNumber'),
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => showStudentJuzModal(
+                                context,
+                                juzNumber,
+                                juzInfo,
+                                juzProg,
+                                effectiveDark,
+                              ),
+                              child: Ink(
+                                decoration: BoxDecoration(
+                                  color: tileFill,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: tileBorder,
+                                    width: isComp || inProg ? 1.2 : 0.9,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 5,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          '$juzNumber',
+                                          style: AppTypography.font(
+                                            fontSize: 14.5,
+                                            fontWeight: isComp || inProg
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: numberColor,
+                                          ),
+                                        ),
+                                      ),
+                                      if (isComp) ...[
+                                        const SizedBox(height: 2),
+                                        Icon(
+                                          Icons.check_rounded,
+                                          size: 12,
+                                          color: completedColor,
+                                        ),
+                                      ] else if (inProg) ...[
+                                        const SizedBox(height: 4),
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                          child: LinearProgressIndicator(
+                                            value: prog,
+                                            minHeight: 3.5,
+                                            backgroundColor: inProgressColor
+                                                .withValues(alpha: 0.18),
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                              inProgressColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
-                  const SizedBox(height: 24),
-                  Divider(height: 1, thickness: 0.8, color: dividerColor),
-                  const SizedBox(height: 24),
-                ],
-              );
-            },
-          ),
 
-          // Last Recitations Section
-          Text(
-            'آخر جلسات التسميع المعتمدة',
-            style: AppTypography.verveHeaderTitle(context),
-          ),
-          const SizedBox(height: 12),
-          logs.where((l) => l.category == 'memorization').isEmpty
-              ? Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                'لم يتم تسجيل تسميع بعد',
-                style: AppTypography.verveSubtitle(context),
-              ),
-            ),
-          )
-              : ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: logs.where((l) => l.category == 'memorization').take(6).length,
-            separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
-            itemBuilder: (context, idx) {
-              final log = logs.where((l) => l.category == 'memorization').take(6).toList()[idx];
-              final serial = (idx + 1).toString().padLeft(2, '0');
-              final dateFormatted = DateFormat('yyyy/MM/dd - hh:mm a').format(log.createdAt);
-
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 44,
-                      child: Text(serial, style: AppTypography.verveNumber(context)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(log.reason, style: AppTypography.verveTitle(context)),
-                          const SizedBox(height: 2),
-                          Text(dateFormatted, style: AppTypography.verveSubtitle(context)),
-                        ],
+                  // 3. المناهج والمتون الإضافية (إن وجدت)
+                  if (subjectProgresses.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Text(
+                      'المناهج والمتون',
+                      style: AppTypography.font(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
                       ),
                     ),
-                    UnifiedBadge(
-                      label: '+${log.points} نقطة',
-                      backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                      textColor: AppColors.goldDark,
-                    ),
+                    const SizedBox(height: 10),
+                    for (int i = 0; i < subjectProgresses.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 9),
+                      _SubjectTrackCard(
+                        sp: subjectProgresses[i],
+                        isDark: effectiveDark,
+                        completedColor: completedColor,
+                        inProgressColor: inProgressColor,
+                      ),
+                    ],
                   ],
+
+                  // 4. آخر جلسات التسميع
+                  const SizedBox(height: 22),
+                  Text(
+                    'آخر جلسات التسميع',
+                    style: AppTypography.font(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (recentRecitations.isEmpty)
+                    AdminCalmCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 22,
+                      ),
+                      child: Center(
+                        child: Text(
+                          'لم يُسجَّل تسميع بعد',
+                          style: AppTypography.font(
+                            fontSize: 13.2,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    MihrabResponsiveGrid(
+                      maxColumns: 2,
+                      twoColAt: 680,
+                      horizontalGap: 10,
+                      verticalGap: 8,
+                      children: [
+                        for (final log in recentRecitations)
+                          _RecitationLogCard(
+                            log: log,
+                            isDark: effectiveDark,
+                            accent: inProgressColor,
+                          ),
+                      ],
+                    ),
+                ],
+              ),
                 ),
-              );
-            },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+  final Color textColor;
+
+  const _LegendDot({
+    required this.color,
+    required this.label,
+    required this.textColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: AppTypography.font(
+            fontSize: 11.2,
+            fontWeight: FontWeight.w600,
+            color: textColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubjectTrackCard extends StatelessWidget {
+  final Map<String, dynamic> sp;
+  final bool isDark;
+  final Color completedColor;
+  final Color inProgressColor;
+
+  const _SubjectTrackCard({
+    required this.sp,
+    required this.isDark,
+    required this.completedColor,
+    required this.inProgressColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final track = sp['track'] as RecitationTrack;
+    final uniqueUnits = (sp['uniqueUnitsCount'] as int?) ?? 0;
+    final totalUnits = (sp['totalUnits'] as int?) ?? 1;
+    final unitLabel = (sp['unitLabel'] as String?) ?? '';
+    final progress = ((sp['progress'] as double?) ?? 0.0).clamp(0.0, 1.0);
+    final isCompleted = (sp['isCompleted'] as bool?) ?? false;
+    final pct = (progress * 100)
+        .toStringAsFixed(progress == 0 || progress == 1 ? 0 : 1);
+
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final accent = isCompleted ? completedColor : inProgressColor;
+
+    return AdminCalmCard(
+      borderRadius: 16,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  track.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.font(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: isDark ? 0.18 : 0.11),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isCompleted ? 'مكتمل' : '$pct%',
+                  style: AppTypography.font(
+                    fontSize: 11.8,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'أنجز $uniqueUnits من $totalUnits $unitLabel',
+            style: AppTypography.font(
+              fontSize: 12.2,
+              color: textSecondary,
+            ),
+          ),
+          const SizedBox(height: 9),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.07),
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
           ),
         ],
       ),
-    ),
+    );
+  }
+}
+
+class _RecitationLogCard extends StatelessWidget {
+  final PointsLog log;
+  final bool isDark;
+  final Color accent;
+
+  const _RecitationLogCard({
+    required this.log,
+    required this.isDark,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final dateFormatted = DateFormat('yyyy/MM/dd • hh:mm a').format(log.createdAt);
+
+    return AdminCalmCard(
+      borderRadius: 15,
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  log.reason,
+                  style: AppTypography.font(
+                    fontSize: 13.8,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  dateFormatted,
+                  style: AppTypography.font(
+                    fontSize: 11.5,
+                    color: textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '+${log.points} نقطة',
+              style: AppTypography.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

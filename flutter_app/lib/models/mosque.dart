@@ -213,6 +213,7 @@ class Mosque {
     bool? isDonationEnabled,
     bool clearWomenAccessCode = false,
     bool clearWomenBranch = false,
+    bool clearDonationImage = false,
   }) {
     return Mosque(
       id: id ?? this.id,
@@ -232,7 +233,9 @@ class Mosque {
       cashierAccessCode: cashierAccessCode ?? this.cashierAccessCode,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
-      donationImageUrl: donationImageUrl ?? this.donationImageUrl,
+      donationImageUrl: clearDonationImage
+          ? null
+          : (donationImageUrl ?? this.donationImageUrl),
       donationAccountName: donationAccountName ?? this.donationAccountName,
       donationAccountNumber:
           donationAccountNumber ?? this.donationAccountNumber,

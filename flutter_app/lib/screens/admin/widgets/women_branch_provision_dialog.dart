@@ -3,11 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../services/data_service.dart';
-import '../../../widgets/qr_dialogs.dart';
+import 'admin_glass_sheets.dart';
 
 /// Men's-administration side of the women's-branch handover.
 ///
-/// This dialog is the only place a women's administration can be brought into
+/// This sheet is the only place a women's administration can be brought into
 /// existence: it mints a single-use `WMV-` token, the women's administration
 /// scans it on its own device, and a **separate** mosque record with its own
 /// access code is created there. The men's administration never receives access
@@ -16,6 +16,12 @@ class WomenBranchProvisionDialog extends StatefulWidget {
   final String mosqueId;
 
   const WomenBranchProvisionDialog({super.key, required this.mosqueId});
+
+  static Future<void> show(BuildContext context, String mosqueId) =>
+      showMihrabGlassSheet<void>(
+        context: context,
+        builder: (_) => WomenBranchProvisionDialog(mosqueId: mosqueId),
+      );
 
   @override
   State<WomenBranchProvisionDialog> createState() =>
@@ -28,7 +34,16 @@ class _WomenBranchProvisionDialogState
 
   Future<void> _issueToken(DataService data, {required bool isReissue}) async {
     if (isReissue) {
-      final confirmed = await _confirmReissue();
+      final confirmed = await showMihrabConfirmSheet(
+        context: context,
+        title: 'إعادة إصدار رمز التسليم',
+        icon: Icons.warning_amber_rounded,
+        message:
+            'القسم النسائي منشأ مسبقاً وله إدارته وكوده الخاص. إعادة الإصدار تُستخدم '
+            'فقط عند فقدان المديرة كودها، ومن يمسح الرمز الجديد ستصبح له إدارة القسم '
+            'النسائي بالكامل. سلّم الرمز للمديرة المعتمدة وحدها.',
+        confirmLabel: 'إصدار رمز جديد',
+      );
       if (confirmed != true) return;
     }
 
@@ -52,55 +67,13 @@ class _WomenBranchProvisionDialogState
     _showTokenQr(token);
   }
 
-  Future<bool?> _confirmReissue() {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
-            SizedBox(width: 8),
-            Expanded(child: Text('إعادة إصدار رمز التسليم')),
-          ],
-        ),
-        content: const Text(
-          'القسم النسائي منشأ مسبقاً وله إدارته وكوده الخاص. إعادة الإصدار تُستخدم '
-          'فقط إذا فقدت المديرة كودها، ومن يمسح الرمز الجديد ستصبح له إدارة القسم '
-          'النسائي بالكامل. سلّمي الرمز للمديرة المعتمدة وحدها.',
-          style: TextStyle(fontSize: 13, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إصدار رمز تسليم جديد'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showTokenQr(String token) {
-    showDialog(
+    showMihrabQrSheet(
       context: context,
-      builder: (_) => SectionQrCodeDialog(
-        title: 'رمز إنشاء إدارة القسم النسائي',
-        subtitle:
-            'تمسح المديرة هذا الرمز من جهازها لتُنشئ إدارة القسم النسائي المستقلة '
-            'بكودها الخاص. الرمز يُستهلك بعد أول استخدام.',
-        code: token,
-        icon: Icons.female,
-        primaryColor: AppColors.terracottaPrimary,
-      ),
+      title: 'رمز تسليم القسم النسائي',
+      subtitle: 'تمسحه المديرة من جهازها مرة واحدة لإنشاء إدارتها المستقلة.',
+      code: token,
+      icon: Icons.female_rounded,
     );
   }
 
@@ -108,10 +81,22 @@ class _WomenBranchProvisionDialogState
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
     final mosque = data.getMosqueById(widget.mosqueId);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
 
     if (mosque == null) {
-      return const AlertDialog(content: Text('لم يُعثر على بيانات المسجد'));
+      return MihrabGlassSheetContainer(
+        title: 'القسم النسائي',
+        icon: Icons.female_rounded,
+        body: Text(
+          'لم يُعثر على بيانات المسجد',
+          style: AppTypography.font(
+            fontSize: 14,
+            color: isDark ? Colors.white70 : AppColors.lightTextSecondary,
+          ),
+        ),
+      );
     }
 
     final branch = mosque.womenBranchId != null
@@ -119,160 +104,163 @@ class _WomenBranchProvisionDialogState
         : null;
     final pendingToken = mosque.womenProvisionToken;
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      title: Row(
+    return MihrabGlassSheetContainer(
+      title: 'القسم النسائي',
+      icon: Icons.female_rounded,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.terracottaPrimary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.female,
-              color: AppColors.terracottaPrimary,
-              size: 20,
-            ),
+          _InfoBox(
+            isDark: isDark,
+            icon: Icons.lock_outline_rounded,
+            color: primary,
+            text:
+                'القسم النسائي إدارة مستقلة تماماً بسجلاته وحلقاته وطالباته، '
+                'لا تظهر بياناته في إدارة الرجال ولا تظهر بيانات الرجال فيه.',
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'القسم النسائي',
-              style: AppTypography.titleBold(context, fontSize: 16),
+          const SizedBox(height: 12),
+          if (branch != null)
+            _StatusBox(
+              isDark: isDark,
+              icon: Icons.check_circle_outline_rounded,
+              iconColor: AppColors.emeraldSuccess,
+              title: 'تم إنشاء إدارة القسم النسائي',
+              body:
+                  'الفرع: ${branch.name}\n'
+                  'كود إدارته محفوظ على جهاز المديرة فقط، ولا تملك إدارة الرجال وصولاً إليه.',
+            )
+          else if (pendingToken != null)
+            _StatusBox(
+              isDark: isDark,
+              icon: Icons.hourglass_bottom_rounded,
+              iconColor: AppColors.goldDark,
+              title: 'رمز تسليم بانتظار المسح',
+              body:
+                  'تم إصدار رمز لم يُستخدم بعد. تمسحه المديرة من جهازها لإنشاء إدارتها المستقلة.',
+            )
+          else
+            _StatusBox(
+              isDark: isDark,
+              icon: Icons.info_outline_rounded,
+              iconColor: primary,
+              title: 'لا يوجد قسم نسائي بعد',
+              body:
+                  'أصدر رمز التسليم ثم اطلب من المديرة مسحه من جهازها لإنشاء الإدارة النسائية.',
             ),
-          ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _InfoBox(
-                isDark: isDark,
-                icon: Icons.lock_outline_rounded,
-                color: AppColors.emeraldPrimary,
-                text:
-                    'القسم النسائي إدارة مستقلة تماماً: سجلات وطالبات وحلقات '
-                    'وجوائز وفعاليات خاصة به، لا تظهر في إدارة الرجال ولا تظهر '
-                    'بيانات الرجال فيها.',
+          const SizedBox(height: 16),
+          if (branch == null && pendingToken != null) ...[
+            ElevatedButton.icon(
+              onPressed: _isWorking ? null : () => _showTokenQr(pendingToken),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+              label: Text(
+                'عرض رمز التسليم',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
               ),
-              const SizedBox(height: 12),
-              if (branch != null)
-                _StatusBox(
-                  isDark: isDark,
-                  title: 'تم إنشاء إدارة القسم النسائي ✅',
-                  body:
-                      'الفرع: ${branch.name}\n'
-                      'كود إدارته محفوظ على جهاز المديرة فقط، ولا تملك إدارة '
-                      'الرجال أي وصول إليه أو إلى بياناته.',
-                )
-              else if (pendingToken != null)
-                _StatusBox(
-                  isDark: isDark,
-                  title: 'رمز تسليم بانتظار المسح ⏳',
-                  body:
-                      'أصدرتَ رمزاً ولم يُستخدم بعد. تمسحه المديرة من جهازها '
-                      'لتُنشئ إدارتها المستقلة.',
-                )
-              else
-                _StatusBox(
-                  isDark: isDark,
-                  title: 'لا يوجد قسم نسائي بعد',
-                  body:
-                      'أصدر رمز التسليم ثم اطلب من المديرة مسحه من جهازها. '
-                      'لا توجد أي طريقة أخرى لإنشاء إدارة نسائية.',
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: const StadiumBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _isWorking
+                  ? null
+                  : () => _issueToken(data, isReissue: false),
+              icon: Icon(Icons.autorenew_rounded, size: 18, color: primary),
+              label: Text(
+                'توليد رمز جديد (يُلغي السابق)',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: primary,
                 ),
-              const SizedBox(height: 16),
-              if (branch == null && pendingToken != null) ...[
-                ElevatedButton.icon(
-                  onPressed: _isWorking
-                      ? null
-                      : () => _showTokenQr(pendingToken),
-                  icon: const Icon(Icons.qr_code_2, size: 18),
-                  label: const Text('عرض رمز التسليم'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.terracottaPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: const StadiumBorder(),
-                  ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: primary.withValues(alpha: 0.45)),
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ] else if (branch == null) ...[
+            ElevatedButton.icon(
+              onPressed: _isWorking
+                  ? null
+                  : () => _issueToken(data, isReissue: false),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+              label: Text(
+                'إصدار رمز إنشاء القسم النسائي',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _isWorking
-                      ? null
-                      : () => _issueToken(data, isReissue: false),
-                  icon: const Icon(Icons.autorenew_rounded, size: 18),
-                  label: const Text('توليد رمز جديد (يُلغي السابق)'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ] else if (branch == null) ...[
-                ElevatedButton.icon(
-                  onPressed: _isWorking
-                      ? null
-                      : () => _issueToken(data, isReissue: false),
-                  icon: const Icon(Icons.qr_code_2, size: 18),
-                  label: const Text('إصدار رمز إنشاء القسم النسائي'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.terracottaPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: const StadiumBorder(),
-                  ),
-                ),
-              ] else ...[
-                if (pendingToken != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ElevatedButton.icon(
-                      onPressed: _isWorking
-                          ? null
-                          : () => _showTokenQr(pendingToken),
-                      icon: const Icon(Icons.qr_code_2, size: 18),
-                      label: const Text('عرض رمز التسليم الحالي'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.terracottaPrimary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: const StadiumBorder(),
-                      ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ] else ...[
+            if (pendingToken != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ElevatedButton.icon(
+                  onPressed: _isWorking ? null : () => _showTokenQr(pendingToken),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: Text(
+                    'عرض رمز التسليم الحالي',
+                    style: AppTypography.font(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
                     ),
                   ),
-                OutlinedButton.icon(
-                  onPressed: _isWorking
-                      ? null
-                      : () => _issueToken(data, isReissue: true),
-                  icon: const Icon(
-                    Icons.restart_alt_rounded,
-                    size: 18,
-                    color: Colors.redAccent,
-                  ),
-                  label: const Text(
-                    'إعادة إصدار رمز التسليم (فقدان الكود)',
-                    style: TextStyle(color: Colors.redAccent),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.redAccent),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: const StadiumBorder(),
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
+              ),
+            OutlinedButton.icon(
+              onPressed: _isWorking
+                  ? null
+                  : () => _issueToken(data, isReissue: true),
+              icon: const Icon(
+                Icons.restart_alt_rounded,
+                size: 18,
+                color: Colors.redAccent,
+              ),
+              label: Text(
+                'إعادة إصدار رمز التسليم (فقدان الكود)',
+                style: AppTypography.font(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.redAccent,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Colors.redAccent),
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ],
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('إغلاق'),
-        ),
-      ],
     );
   }
 }
@@ -295,9 +283,9 @@ class _InfoBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: color.withValues(alpha: isDark ? 0.12 : 0.08),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,10 +295,11 @@ class _InfoBox extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: AppTypography.bodyRegular(
-                context,
-                fontSize: 12,
-              ).copyWith(height: 1.5),
+              style: AppTypography.font(
+                fontSize: 12.2,
+                height: 1.5,
+                color: isDark ? Colors.white.withValues(alpha: 0.88) : AppColors.lightTextPrimary,
+              ),
             ),
           ),
         ],
@@ -321,11 +310,15 @@ class _InfoBox extends StatelessWidget {
 
 class _StatusBox extends StatelessWidget {
   final bool isDark;
+  final IconData icon;
+  final Color iconColor;
   final String title;
   final String body;
 
   const _StatusBox({
     required this.isDark,
+    required this.icon,
+    required this.iconColor,
     required this.title,
     required this.body,
   });
@@ -336,19 +329,37 @@ class _StatusBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : AppColors.lightCard,
+        color: isDark ? AppColors.darkCard : Colors.white.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: iconColor.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: AppTypography.titleBold(context, fontSize: 14)),
+          Row(
+            children: [
+              Icon(icon, size: 18, color: iconColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTypography.font(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : AppColors.lightTextPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
           Text(
             body,
-            style: AppTypography.verveSubtitle(
-              context,
-            ).copyWith(fontSize: 12, height: 1.55),
+            style: AppTypography.font(
+              fontSize: 12.2,
+              height: 1.55,
+              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+            ),
           ),
         ],
       ),

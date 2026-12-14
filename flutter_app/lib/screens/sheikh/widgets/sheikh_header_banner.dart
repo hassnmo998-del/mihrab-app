@@ -1,9 +1,13 @@
-import '../../../core/utils/profile_image.dart';
 import 'package:flutter/material.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
-import '../../../widgets/printable_badge_dialog.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
+import '../../../widgets/app_user_avatar.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
+/// الترويسة العلوية لشاشة إدارة الحلقة بالتدرج المدمج في خلفية الشاشة
+/// (مطابقة لترويسة إدارة المسجد: صورة الشيخ واسمه وملخصه السريع + زر باركود المحفظ).
 class SheikhHeaderBanner extends StatelessWidget {
   final Sheikh sheikh;
   final String mosqueName;
@@ -20,147 +24,69 @@ class SheikhHeaderBanner extends StatelessWidget {
     required this.isDark,
   });
 
-  ImageProvider? _resolveImage(String? path) => ProfileImage.provider(path, radius: 36);
-
   @override
   Widget build(BuildContext context) {
-    final imageProvider = _resolveImage(sheikh.profileImageUrl);
-    final firstLetter = sheikh.fullName.trim().isNotEmpty
-        ? sheikh.fullName.trim().substring(0, 1)
-        : 'ش';
+    final theme = Theme.of(context);
+    final effectiveDark = isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary =
+        effectiveDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary = effectiveDark
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
 
     return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: AppColors.sunsetTwilightGradient,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: AppShadows.heroBanner,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // الصف العلوي: الشارة وزر الـ QR
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 10,
+      decoration: MihrabGlass.pageTopGradient(context),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1160),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(AppRadius.rPill),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.verified, color: AppColors.goldBright, size: 14),
-                    const SizedBox(width: 6),
-                    Text(
-                      'المحفظ المعتمد بالحلقات',
-                      style: AppTypography.font(
-                        color: AppColors.goldBright,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (_) => PrintableBadgeDialog(
-                      title: 'بطاقة المحفظ المعتمد',
-                      name: sheikh.fullName,
-                      roleLabel: 'محفظ حلقة معتمد',
-                      mosqueName: mosqueName,
-                      code: sheikh.code,
-                    ),
-                  );
-                },
-                icon: Icon(Icons.qr_code, color: AppColors.obsidianEspresso, size: 18),
-                label: Text(
-                  'بطاقة المحفظ والباركود',
-                  style: AppTypography.font(
-                    color: AppColors.obsidianEspresso,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.obsidianEspresso,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  elevation: 2,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          // تفاصيل الشيخ مع الصورة الشخصية
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // إطار الصورة الشخصية للشيخ
               Container(
+                padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.4),
-                    width: 2.5,
+                    color: primary.withValues(alpha: effectiveDark ? 0.55 : 0.40),
+                    width: 1.4,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
-                child: CircleAvatar(
-                  radius: 36,
-                  backgroundColor: Colors.white.withValues(alpha: 0.2),
-                  foregroundImage: imageProvider,
-                  onForegroundImageError: imageProvider == null ? null : (_, __) {},
-                  child: Text(
-                    firstLetter,
-                    style: AppTypography.font(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                child: AppUserAvatar(
+                  name: sheikh.fullName,
+                  imageUrl: sheikh.profileImageUrl,
+                  radius: 25,
                 ),
               ),
-              const SizedBox(width: 16),
-
-              // الاسم والإحصائيات التابعة
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       sheikh.fullName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTypography.font(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        height: 1.25,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        height: 1.22,
+                        color: textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                     Text(
-                      '$mosqueName • $halaqatCount حلقات قرآنية • $studentsCount طالباً مسجلاً',
+                      '$mosqueName • $halaqatCount حلقة • $studentsCount طالب',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTypography.font(
-                        color: const Color(0xFFF9EAE1),
-                        fontSize: 13,
-                        height: 1.5,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
                       ),
                     ),
                   ],
@@ -168,7 +94,49 @@ class SheikhHeaderBanner extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AdminHeaderActionPill(
+                key: const ValueKey('sheikhQrButton'),
+                label: 'باركود المحفظ',
+                icon: Icons.qr_code_2_rounded,
+                onTap: () => showMihrabQrSheet(
+                  context: context,
+                  title: 'باركود المحفظ',
+                  name: sheikh.fullName,
+                  subtitle: mosqueName,
+                  profileImageUrl: sheikh.profileImageUrl,
+                  code: sheikh.code,
+                  icon: Icons.qr_code_2_rounded,
+                  details: [
+                    MihrabSheetDetailItem(
+                      icon: Icons.menu_book_outlined,
+                      label: 'الحلقات',
+                      value: '$halaqatCount',
+                    ),
+                    MihrabSheetDetailItem(
+                      icon: Icons.groups_outlined,
+                      label: 'الطلاب',
+                      value: '$studentsCount',
+                    ),
+                    if (sheikh.phone != null && sheikh.phone!.trim().isNotEmpty)
+                      MihrabSheetDetailItem(
+                        icon: Icons.phone_outlined,
+                        label: 'الهاتف',
+                        value: sheikh.phone!.trim(),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
+      ),
+        ),
       ),
     );
   }

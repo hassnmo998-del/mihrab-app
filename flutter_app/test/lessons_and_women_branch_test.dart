@@ -306,7 +306,14 @@ void main() {
     }
 
     Future<void> openCard(WidgetTester tester, String cardTitle) async {
-      final card = find.ancestor(of: find.text(cardTitle), matching: find.byType(Container)).first;
+      final card = find
+          .ancestor(
+            of: find.text(cardTitle),
+            matching: find.byWidgetPredicate(
+              (w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('portalRoleSection_'),
+            ),
+          )
+          .first;
       final scan = find.descendant(of: card, matching: find.text('مسح رمز QR أو إدخال الكود'));
       await tester.ensureVisible(scan);
       await tester.pump();

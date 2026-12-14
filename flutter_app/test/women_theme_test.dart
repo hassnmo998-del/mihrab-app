@@ -28,7 +28,10 @@ void main() {
       data.addMosque(name: 'جامع $gender', address: '', city: 'دمشق', gender: gender, phone: '');
 
   Future<ThemeCubit> openCubit(Map<String, Object> prefs) async {
-    SharedPreferences.setMockInitialValues(prefs);
+    SharedPreferences.setMockInitialValues({
+      ThemeCubit.v2DefaultThemeAppliedKey: true,
+      ...prefs,
+    });
     final cubit = ThemeCubit(dataService: data);
     await settle(cubit);
     return cubit;

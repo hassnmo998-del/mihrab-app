@@ -150,17 +150,36 @@ class DeveloperChatService {
     return loadThread();
   }
 
-  /// هل وصل ردّ لم يُقرأ؟ يُنادى بصمت عند الإقلاع، ويرفع وميض زر «؟» إن وُجد.
+  /// هل وصل ردّ لم يُقرأ؟ يُنادى بصمت عند الإقلاع والعودة، ويحدّث عدّاد الشارة الحمراء فوق الإعدادات.
   static Future<void> refreshUnread() async {
     try {
       final id = await InstallPresence.currentInstallId();
       final prefs = await SharedPreferences.getInstance();
       final res = await _call('dev_msg_unread', {'p_install_id': id, 'p_after': prefs.getInt(seenKey) ?? 0});
-      if (res is Map && ((res['count'] as num?)?.toInt() ?? 0) > 0) {
-        HelpState.instance.setUnreadReply(true);
+      if (res is Map) {
+        final count = (res['count'] as num?)?.toInt() ?? 0;
+        HelpState.instance.setUnreadReplyCount(count);
       }
     } catch (_) {
       // بلا إنترنت أو بلا خدمة: لا شيء يُقال
+    }
+  }
+
+  /// يفحص بصمت رسائل بريد المطوّر غير المقروءة على جهاز المالك فقط (إن وُجدت كلمة السر المحفوظة)،
+  /// لتظهر شارة حمراء مع الرقم فوق عنوان «منصة محراب».
+  static Future<void> refreshDevInboxUnread() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final secret = prefs.getString('install_stats_secret');
+      if (secret == null || secret.trim().isEmpty) {
+        HelpState.instance.setDevInboxUnreadCount(0);
+        return;
+      }
+      final items = await adminInbox(secret);
+      final totalUnread = items.fold<int>(0, (acc, item) => acc + item.unread);
+      HelpState.instance.setDevInboxUnreadCount(totalUnread);
+    } catch (_) {
+      // بلا إنترنت أو كلمة سر لم تعد صالحة: صمت تام
     }
   }
 
@@ -171,7 +190,7 @@ class DeveloperChatService {
       final last = thread.lastDevId;
       if (last > (prefs.getInt(seenKey) ?? 0)) await prefs.setInt(seenKey, last);
     } catch (_) {}
-    HelpState.instance.setUnreadReply(false);
+    HelpState.instance.setUnreadReplyCount(0);
   }
 
   // ───────────── المطوّر (بكلمة السر نفسها لشاشة أرقام التطبيق) ─────────────

@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../core/theme/app_colors.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../presentation/widgets/mihrab_glass.dart';
 import '../../../services/quran_service.dart';
 import '../../../services/tafsir_service.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 
-/// Centered Modal Dialog displaying authentic Tafsir (Al-Muyassar, Ibn Kathir, Al-Saadi, etc.) for Quranic Ayahs.
-/// Features:
-/// - Selector in the header to switch between Tafsir commentators on the fly.
-/// - Offline instant display for Al-Muyassar, and on-demand cached retrieval for Ibn Kathir and others.
-/// - Centered on screen with smooth transition and backdrop dismissal.
-/// - Horizontal swipe between Ayahs strictly within the same Surah (bounded).
-/// - Long Ayah & lengthy Tafsir vertical smooth scrolling (zero overflow).
-/// - Copy to clipboard & clean, uncluttered Islamic typography.
+/// نافذة التفسير السفلية الزجاجية العائمة عند النقر المطوّل على آية في المصحف.
+/// - تصميم محراب الزجاجي العائم بحافة مضيئة ومقبض علوي وتوافق كامل مع ثيم وخط التطبيق.
+/// - التبديل الفوري بين المفسرين (الميسر أوفلاين، ابن كثير، السعدي، البغوي، القرطبي).
+/// - السحب الأفقي للتنقل بين آيات السورة نفسها بسلاسة.
 class QuranAyahTafsirSheet extends StatefulWidget {
   final int surahNumber;
   final String surahName;
@@ -29,7 +28,7 @@ class QuranAyahTafsirSheet extends StatefulWidget {
     required this.isDark,
   });
 
-  /// Static helper to show the dialog seamlessly in the center of the screen
+  /// فتح التفسير في النافذة السفلية الزجاجية العائمة الموحّدة.
   static Future<void> show({
     required BuildContext context,
     required int surahNumber,
@@ -38,13 +37,10 @@ class QuranAyahTafsirSheet extends StatefulWidget {
     required int totalAyahs,
     required bool isDark,
   }) {
-    // Ensure Tafsir service is loaded
     TafsirService.ensureLoaded();
 
-    return showDialog(
+    return showMihrabGlassSheet<void>(
       context: context,
-      barrierDismissible: true,
-      barrierColor: Colors.black54,
       builder: (ctx) => QuranAyahTafsirSheet(
         surahNumber: surahNumber,
         surahName: surahName,
@@ -90,14 +86,21 @@ class _QuranAyahTafsirSheetState extends State<QuranAyahTafsirSheet> {
     Clipboard.setData(ClipboardData(text: copyText));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Row(
+        content: Row(
           children: [
-            Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            SizedBox(width: 8),
-            Text('تم نسخ الآية وتفسيرها بنجاح ✨'),
+            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 19),
+            const SizedBox(width: 8),
+            Text(
+              'تم نسخ الآية وتفسيرها',
+              style: AppTypography.font(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
           ],
         ),
-        backgroundColor: Theme.of(context).primaryColor,
+        backgroundColor: Theme.of(context).colorScheme.primary,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         duration: const Duration(seconds: 2),
@@ -105,253 +108,316 @@ class _QuranAyahTafsirSheetState extends State<QuranAyahTafsirSheet> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = widget.isDark;
-    final gold = isDark ? AppColors.goldLight : AppColors.goldDark;
-    final primaryColor = Theme.of(context).primaryColor;
-    final mediaQuery = MediaQuery.of(context);
-    final maxDialogHeight = mediaQuery.size.height * 0.85;
+  Future<void> _openEditionPicker() async {
+    final picked = await showMihrabGlassSheet<TafsirEdition>(
+      context: context,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        final primary = theme.colorScheme.primary;
+        final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: const RoundedRectangleBorder(
-        side: BorderSide.none,
-      ),
-      child: Center(
-        child: Container(
-          width: double.infinity,
-          constraints: BoxConstraints(
-            maxWidth: 640,
-            maxHeight: maxDialogHeight,
-          ),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : const Color(0xFFFFFDF9),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: AppColors.gold.withValues(alpha: 0.45),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 28,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Top Header: Title, Ayah counter, Tafsir Selector and Close button
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    children: [
-                      // Surah and Ayah counter Badge
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              runSpacing: 4,
+        return MihrabGlassSheetContainer(
+          title: 'اختيار كتاب التفسير',
+          icon: Icons.auto_stories_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final edition in TafsirEdition.values) ...[
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(sheetCtx).pop(edition),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: edition == _selectedEdition
+                            ? primary.withValues(alpha: isDark ? 0.22 : 0.12)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: edition == _selectedEdition
+                              ? primary
+                              : primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                          width: edition == _selectedEdition ? 1.3 : 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'سورة ${widget.surahName}',
-                                  style: GoogleFonts.amiri(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.bold,
-                                    color: gold,
+                                  edition.name,
+                                  style: AppTypography.font(
+                                    fontSize: 14,
+                                    fontWeight: edition == _selectedEdition
+                                        ? FontWeight.w800
+                                        : FontWeight.w700,
+                                    color: edition == _selectedEdition
+                                        ? primary
+                                        : textPrimary,
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.gold.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
-                                  ),
-                                  child: Text(
-                                    'الآية $_currentAyah من ${widget.totalAyahs}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white70 : Colors.black87,
-                                    ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  edition.isOffline
+                                      ? 'متاح بدون إنترنت'
+                                      : 'تحميل مباشر مع حفظ محلي',
+                                  style: AppTypography.font(
+                                    fontSize: 11.2,
+                                    color: edition.isOffline
+                                        ? AppColors.emeraldSuccess
+                                        : textSecondary,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _selectedEdition.author,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: isDark ? Colors.white54 : Colors.black54,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
+                          ),
+                          if (edition == _selectedEdition)
+                            Icon(Icons.check_rounded, size: 19, color: primary),
+                        ],
                       ),
-
-                      // Tafsir Selector Dropdown Menu
-                      _buildTafsirSelectorMenu(isDark: isDark, gold: gold),
-
-                      const SizedBox(width: 4),
-
-                      // Close button
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        color: isDark ? Colors.white70 : Colors.black54,
-                        tooltip: 'إغلاق',
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                Divider(height: 1, color: AppColors.gold.withValues(alpha: 0.2)),
-
-                // Horizontal PageView strictly bounded to 1..totalAyahs of this Surah
-                Expanded(
-                  child: PageView.builder(
-                    controller: _pageController,
-                    itemCount: widget.totalAyahs,
-                    physics: const BouncingScrollPhysics(),
-                    onPageChanged: _onPageChanged,
-                    itemBuilder: (context, index) {
-                      final ayahNum = index + 1;
-                      final verses = QuranService.getUthmaniVerses(widget.surahNumber);
-                      final ayahText =
-                          (verses.isNotEmpty && index < verses.length) ? verses[index] : '';
-
-                      return _buildAyahPage(
-                        ayahNum: ayahNum,
-                        ayahText: ayahText,
-                        isDark: isDark,
-                        gold: gold,
-                        primaryColor: primaryColor,
-                      );
-                    },
-                  ),
-                ),
+                const SizedBox(height: 8),
               ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Compact, stylish popup menu to select commentator on the fly
-  Widget _buildTafsirSelectorMenu({
-    required bool isDark,
-    required Color gold,
-  }) {
-    return PopupMenuButton<TafsirEdition>(
-      initialValue: _selectedEdition,
-      tooltip: 'اختيار المفسر',
-      onSelected: (edition) {
-        if (edition == _selectedEdition) return;
-        setState(() {
-          _selectedEdition = edition;
-        });
-        TafsirService.setSelectedEdition(edition);
-      },
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.gold.withValues(alpha: 0.35)),
-      ),
-      color: isDark ? const Color(0xFF1E2620) : const Color(0xFFFDFCF9),
-      elevation: 8,
-      itemBuilder: (context) => TafsirEdition.values.map((edition) {
-        final isSelected = edition == _selectedEdition;
-        return PopupMenuItem<TafsirEdition>(
-          value: edition,
-          child: Row(
-            children: [
-              Icon(
-                isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                size: 18,
-                color: isSelected ? gold : (isDark ? Colors.white38 : Colors.black38),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      edition.name,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        color: isSelected ? gold : (isDark ? Colors.white : Colors.black87),
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      edition.isOffline
-                          ? 'متاح بدون إنترنت (أوفلاين)'
-                          : 'تحميل مباشر وحفظ محلي تلقائي',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: edition.isOffline
-                            ? Colors.green
-                            : (isDark ? Colors.white54 : Colors.black45),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         );
-      }).toList(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: gold.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: gold.withValues(alpha: 0.4), width: 1.1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.menu_book_rounded, size: 14, color: gold),
-            const SizedBox(width: 5),
-            Text(
-              _selectedEdition.shortName,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: gold,
+      },
+    );
+
+    if (picked != null && picked != _selectedEdition && mounted) {
+      setState(() => _selectedEdition = picked);
+      TafsirService.setSelectedEdition(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final dividerColor = primary.withValues(alpha: isDark ? 0.22 : 0.14);
+    final sheetHeight = (MediaQuery.sizeOf(context).height * 0.78).clamp(360.0, 680.0);
+
+    return SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 560,
+            maxHeight: sheetHeight,
+          ),
+          child: Container(
+            key: const ValueKey('quranTafsirGlassSheet'),
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            decoration: BoxDecoration(
+              color: MihrabGlass.cardFill(context, highlighted: false),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: MihrabGlass.glowingBorder(context),
+                width: 1.2,
+              ),
+              boxShadow: MihrabGlass.glowShadows(context, floating: true),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(23),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  // رأس النافذة: السورة والآية + زر اختيار المفسر + إغلاق
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 10, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    'سورة ${widget.surahName}',
+                                    style: AppTypography.font(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: primary.withValues(
+                                        alpha: isDark ? 0.20 : 0.11,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: primary.withValues(alpha: 0.32),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'الآية $_currentAyah من ${widget.totalAyahs}',
+                                      style: AppTypography.font(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedEdition.author,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.font(
+                                  fontSize: 11,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const ValueKey('tafsirEditionSelector'),
+                            onTap: _openEditionPicker,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primary.withValues(
+                                  alpha: isDark ? 0.18 : 0.10,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: primary.withValues(alpha: 0.38),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.menu_book_rounded,
+                                    size: 14,
+                                    color: primary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _selectedEdition.shortName,
+                                    style: AppTypography.font(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: primary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 20,
+                            color: textPrimary.withValues(alpha: 0.65),
+                          ),
+                          tooltip: 'إغلاق',
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, thickness: 1, color: dividerColor),
+
+                  // التنقل الأفقي بين آيات السورة
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: widget.totalAyahs,
+                      physics: const BouncingScrollPhysics(),
+                      onPageChanged: _onPageChanged,
+                      itemBuilder: (context, index) {
+                        final ayahNum = index + 1;
+                        final verses =
+                            QuranService.getUthmaniVerses(widget.surahNumber);
+                        final ayahText = (verses.isNotEmpty && index < verses.length)
+                            ? verses[index]
+                            : '';
+
+                        return _buildAyahPage(
+                          ayahNum: ayahNum,
+                          ayahText: ayahText,
+                          isDark: isDark,
+                          primary: primary,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 2),
-            Icon(Icons.arrow_drop_down_rounded, size: 18, color: gold),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  /// Single Ayah card & Tafsir body with smooth vertical scroll to completely prevent overflow
   Widget _buildAyahPage({
     required int ayahNum,
     required String ayahText,
     required bool isDark,
-    required Color gold,
-    required Color primaryColor,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
   }) {
     final cachedSync = TafsirService.getAyahTafsirSync(
       widget.surahNumber,
@@ -361,67 +427,57 @@ class _QuranAyahTafsirSheetState extends State<QuranAyahTafsirSheet> {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Ayah Box (Top)
+          // نص الآية بخط عثماني واضح داخل إطار هادئ
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
-                  AppColors.gold.withValues(alpha: isDark ? 0.15 : 0.08),
-                ],
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
+              color: primary.withValues(alpha: isDark ? 0.12 : 0.065),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: primary.withValues(alpha: isDark ? 0.30 : 0.18),
               ),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.gold.withValues(alpha: 0.35), width: 1.2),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Ayah Text in Uthmani Amiri Font
-                Text.rich(
+            child: Text.rich(
+              TextSpan(
+                children: [
                   TextSpan(
-                    children: [
-                      TextSpan(
-                        text: ayahText.isNotEmpty ? ayahText : 'الآية $ayahNum',
-                        style: GoogleFonts.amiri(
-                          fontSize: 20,
-                          height: 2.1,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' ﴿${QuranService.toArabicDigits(ayahNum)}﴾ ',
-                        style: GoogleFonts.amiri(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: gold,
-                        ),
-                      ),
-                    ],
+                    text: ayahText.isNotEmpty ? ayahText : 'الآية $ayahNum',
+                    style: GoogleFonts.amiri(
+                      fontSize: 21,
+                      height: 2.05,
+                      fontWeight: FontWeight.bold,
+                      color: textPrimary,
+                    ),
                   ),
-                  textAlign: TextAlign.center,
-                  textDirection: TextDirection.rtl,
-                ),
-              ],
+                  TextSpan(
+                    text: ' ﴿${QuranService.toArabicDigits(ayahNum)}﴾ ',
+                    style: GoogleFonts.amiri(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: primary,
+                    ),
+                  ),
+                ],
+              ),
+              textAlign: TextAlign.center,
+              textDirection: TextDirection.rtl,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // Tafsir Card (Bottom)
+          // نص التفسير
           if (cachedSync != null)
-            _buildTafsirCard(
-              ayahNum: ayahNum,
+            _buildTafsirBlock(
               ayahText: ayahText,
               tafsirText: cachedSync,
               isDark: isDark,
-              gold: gold,
+              primary: primary,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
             )
           else
             FutureBuilder<String>(
@@ -433,61 +489,52 @@ class _QuranAyahTafsirSheetState extends State<QuranAyahTafsirSheet> {
               ),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return Container(
-                    padding: const EdgeInsets.all(32),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkSurface : AppColors.lightCard,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-                      ),
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: gold,
-                            ),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: primary,
                           ),
-                          const SizedBox(height: 14),
-                          Text(
-                            'جاري تحميل ${_selectedEdition.name} للآية $ayahNum...',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: isDark ? Colors.white70 : Colors.black87,
-                            ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'جاري تحميل ${_selectedEdition.name} للآية $ayahNum...',
+                          style: AppTypography.font(
+                            fontSize: 13,
+                            color: textSecondary,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   );
                 }
 
-                final text = snapshot.data ?? 'لا يتوفر تفسير لهذه الآية حالياً.';
-                return _buildTafsirCard(
-                  ayahNum: ayahNum,
+                final text =
+                    snapshot.data ?? 'لا يتوفر تفسير لهذه الآية حالياً.';
+                return _buildTafsirBlock(
                   ayahText: ayahText,
                   tafsirText: text,
                   isDark: isDark,
-                  gold: gold,
+                  primary: primary,
+                  textPrimary: textPrimary,
+                  textSecondary: textSecondary,
                 );
               },
             ),
 
           const SizedBox(height: 14),
-
-          // Bottom navigation hint (Swipe to next/prev ayah within surah)
           Center(
             child: Text(
               'اسحب يميناً أو يساراً للتنقل بين آيات السورة (${widget.totalAyahs} آية)',
-              style: TextStyle(
-                fontSize: 11,
-                color: isDark ? Colors.white38 : Colors.black38,
+              style: AppTypography.font(
+                fontSize: 11.2,
+                color: textSecondary.withValues(alpha: 0.72),
               ),
             ),
           ),
@@ -496,72 +543,69 @@ class _QuranAyahTafsirSheetState extends State<QuranAyahTafsirSheet> {
     );
   }
 
-  /// Builds the loaded Tafsir card with clean typography and copy button
-  Widget _buildTafsirCard({
-    required int ayahNum,
+  Widget _buildTafsirBlock({
     required String ayahText,
     required String tafsirText,
     required bool isDark,
-    required Color gold,
+    required Color primary,
+    required Color textPrimary,
+    required Color textSecondary,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Tafsir header & Copy button
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.auto_stories_rounded, color: gold, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    _selectedEdition.name,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: gold,
-                    ),
-                  ),
-                ],
-              ),
-              TextButton.icon(
-                onPressed: () => _copyAyahAndTafsir(ayahText, tafsirText),
-                icon: Icon(Icons.copy_rounded, size: 15, color: gold),
-                label: Text(
-                  'نسخ',
-                  style: TextStyle(fontSize: 12, color: gold, fontWeight: FontWeight.bold),
-                ),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.auto_stories_rounded, color: primary, size: 17),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                _selectedEdition.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.font(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: primary,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Tafsir Text
-          Text(
-            tafsirText,
-            style: TextStyle(
-              fontSize: 15.5,
-              height: 1.85,
-              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
             ),
-            textAlign: TextAlign.justify,
-            textDirection: TextDirection.rtl,
+            TextButton.icon(
+              onPressed: () => _copyAyahAndTafsir(ayahText, tafsirText),
+              icon: Icon(Icons.copy_rounded, size: 15, color: primary),
+              label: Text(
+                'نسخ',
+                style: AppTypography.font(
+                  fontSize: 12.2,
+                  fontWeight: FontWeight.w800,
+                  color: primary,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Divider(
+          height: 1,
+          color: primary.withValues(alpha: isDark ? 0.20 : 0.12),
+        ),
+        const SizedBox(height: 12),
+        SelectableText(
+          tafsirText,
+          style: AppTypography.font(
+            fontSize: 15.2,
+            height: 1.9,
+            color: textPrimary,
           ),
-        ],
-      ),
+          textAlign: TextAlign.justify,
+          textDirection: TextDirection.rtl,
+        ),
+      ],
     );
   }
 }

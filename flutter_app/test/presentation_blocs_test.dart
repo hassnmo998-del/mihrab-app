@@ -255,15 +255,17 @@ void main() {
     test('Toggles light and dark theme mode', () async {
       final cubit = ThemeCubit(dataService: dataService);
 
+      // الوضع الافتراضي للإصدار الجديد هو الوضع الداكن (التيراكوتا الشامي)
+      expect(cubit.state.isDark, isTrue);
+      expect(cubit.state.themeMode, equals(ThemeMode.dark));
+
+      cubit.toggleTheme();
       expect(cubit.state.isDark, isFalse);
       expect(cubit.state.themeMode, equals(ThemeMode.light));
 
       cubit.toggleTheme();
       expect(cubit.state.isDark, isTrue);
       expect(cubit.state.themeMode, equals(ThemeMode.dark));
-
-      cubit.toggleTheme();
-      expect(cubit.state.isDark, isFalse);
     });
   });
 }

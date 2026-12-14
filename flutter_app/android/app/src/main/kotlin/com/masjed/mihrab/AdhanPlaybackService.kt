@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.IBinder
@@ -230,6 +232,8 @@ private object AdhanPlayer {
 
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var audioFocusAppContext: Context? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     /**
      * Starts the selected adhan for [prayerName]. [onFinished] runs when it ends on its
@@ -271,15 +275,20 @@ private object AdhanPlayer {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Mihrab:AdhanFiringWakeLock")
                 .apply { acquire(10 * 60 * 1000L) }
 
-            mediaPlayer.start()
-            player = mediaPlayer
-
-            // Volume up, volume down or the power key silences the adhan at once
+            // Request transient alarm audio focus so other media pauses cleanly and hardware
+            // volume/media keys prioritize our process immediately.
             val appContext = context.applicationContext
+            requestAlarmAudioFocus(appContext)
+
+            // Arm hardware silence keys BEFORE starting audio so even a click in the first fraction
+            // of a second silences cleanly on the very first press.
             AdhanSilenceKeys.arm(appContext) {
                 AdhanPlaybackService.stop(appContext)
                 MainActivity.channel?.invokeMethod("silenceAdhan", null)
             }
+
+            mediaPlayer.start()
+            player = mediaPlayer
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error starting Adhan playback", e)
@@ -307,6 +316,51 @@ private object AdhanPlayer {
         } catch (e: Exception) {
         } finally {
             wakeLock = null
+        }
+
+        abandonAlarmAudioFocus()
+    }
+
+    private fun requestAlarmAudioFocus(appContext: Context) {
+        try {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            audioFocusAppContext = appContext
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not request alarm audio focus", e)
+        }
+    }
+
+    private fun abandonAlarmAudioFocus() {
+        try {
+            val am = audioFocusAppContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.abandonAudioFocus(null)
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            audioFocusRequest = null
+            audioFocusAppContext = null
         }
     }
 

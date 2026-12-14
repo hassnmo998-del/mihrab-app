@@ -4,18 +4,18 @@ import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/datasources/ministry_remote.dart';
 import '../../models/models.dart';
+import '../../presentation/widgets/mihrab_glass.dart';
+import '../admin/widgets/admin_glass_sheets.dart';
 import 'dialogs/delete_mosque_confirm_dialog.dart';
 
-/// بطاقة جامع في لوحة المشرف العام. تُبنى من [MinistryMosqueRow]: القادم من الخادم
-/// بصفحات (الأرقام محسوبة هناك)، أو المبني من النسخة المحلية حين لا ترقية في الخادم.
+/// بطاقة جامع في لوحة المشرف العام بالتصميم الزجاجي الهادئ:
+/// تعرض الكود اللازم وحده (كود باركود إدارة الجامع، بلا تكرار لكود التسجيل المنتهي).
 class MinistryMosqueCard extends StatelessWidget {
   final MinistryMosqueRow row;
-
-  /// تاريخ تسجيله وكود التسجيل المستعمل، من سجل الأكواد إن وُجد.
   final String? regDate;
-  final String usedToken;
 
-  /// بعد حذف الجامع بنجاح (لتزيله القائمة دون إعادة تحميل).
+  /// محفوظ لتوافق المناداة فقط؛ لا يُعرض في البطاقة منعاً لتكرار الأكواد.
+  final String usedToken;
   final VoidCallback? onDeleted;
 
   const MinistryMosqueCard({
@@ -43,42 +43,49 @@ class MinistryMosqueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final women = row.isWomenSection;
-    final accent = women ? Colors.purpleAccent : AppColors.emeraldPrimary;
-    final last = _day(row.lastActivity);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final hairline = primary.withValues(alpha: isDark ? 0.20 : 0.13);
+    final dangerColor =
+        isDark ? const Color(0xFFD97E7E) : const Color(0xFFC53B3B);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: women
-              ? Colors.purpleAccent.withValues(alpha: 0.3)
-              : AppColors.emeraldPrimary.withValues(alpha: 0.25),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final women = row.isWomenSection;
+    final accent = women
+        ? (isDark ? const Color(0xFFC98BA8) : const Color(0xFF9B5B78))
+        : primary;
+    final last = _day(row.lastActivity);
+    final code = (row.accessCode ?? '').trim();
+
+    return AdminCalmCard(
+      borderRadius: 17,
+      padding: const EdgeInsets.all(14),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // الهوية والفرع
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+                  color: MihrabGlass.cardFill(context, tint: accent),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: accent.withValues(alpha: isDark ? 0.52 : 0.36),
+                  ),
                 ),
-                child: Icon(Icons.mosque, size: 20, color: accent),
+                child: Icon(
+                  women ? Icons.female_rounded : Icons.mosque_outlined,
+                  size: 20,
+                  color: accent,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -87,123 +94,263 @@ class MinistryMosqueCard extends StatelessWidget {
                   children: [
                     Text(
                       row.name,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: AppTypography.font(
+                        fontSize: 15.2,
+                        fontWeight: FontWeight.w800,
+                        height: 1.25,
+                        color: textPrimary,
+                      ),
                     ),
-                    if (row.city.isNotEmpty || (row.address?.isNotEmpty ?? false))
+                    if (row.city.isNotEmpty ||
+                        (row.address?.isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        '${row.city}${(row.address?.isNotEmpty ?? false) ? ' - ${row.address}' : ''}',
-                        style: TextStyle(
+                        '${row.city}${(row.address?.isNotEmpty ?? false) ? ' • ${row.address}' : ''}',
+                        style: AppTypography.font(
                           fontSize: 12,
-                          color: isDark ? Colors.white60 : Colors.black54,
+                          color: textSecondary,
                         ),
                       ),
+                    ],
                   ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: accent.withValues(alpha: isDark ? 0.36 : 0.24),
+                  ),
+                ),
+                child: Text(
+                  women ? 'فرع نسائي' : 'جامع عام',
+                  style: AppTypography.font(
+                    fontSize: 10.8,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          // الشارات في سطر يلتفّ: كانت تزاحم الاسم على عرض الهاتف
+
+          const SizedBox(height: 9),
+
+          // تاريخ التسجيل وآخر نشاط
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              _chip(
-                women ? 'فرع نسائي' : 'جامع عام',
-                color: (women ? Colors.purple : AppColors.emeraldPrimary).withValues(alpha: 0.1),
-                textColor: women ? Colors.purple : AppColors.emeraldPrimary,
-                bold: true,
-              ),
               if (regDate != null && regDate!.isNotEmpty)
-                _chip('سُجّل في $regDate', icon: Icons.calendar_today_outlined, isDark: isDark),
-              _chip(
+                _metaChip(
+                  'سُجّل في $regDate',
+                  icon: Icons.calendar_today_outlined,
+                  isDark: isDark,
+                  textSecondary: textSecondary,
+                ),
+              _metaChip(
                 last == null ? 'لا نشاط بعد' : 'آخر نشاط: $last',
                 icon: Icons.bolt_outlined,
                 isDark: isDark,
+                textSecondary: textSecondary,
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          // أكواد القسم النسائي لا تظهر للمشرف العام: تبقى عند إدارته وحدها.
+
+          const SizedBox(height: 11),
+
+          // الكود اللازم وحده (كود إدارة الجامع، أو خصوصية القسم النسائي)
           if (women)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
               decoration: BoxDecoration(
-                color: isDark ? Colors.black26 : Colors.purple.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.purpleAccent.withValues(alpha: 0.2)),
+                color: accent.withValues(alpha: isDark ? 0.12 : 0.06),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: accent.withValues(alpha: isDark ? 0.32 : 0.22),
+                ),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.lock_outline, size: 18, color: Colors.purpleAccent),
-                  SizedBox(width: 8),
+                  Icon(Icons.lock_outline_rounded, size: 16, color: accent),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'كود هذا القسم عند إدارته وحدها، ولا يُعرض هنا.',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      style: AppTypography.font(
+                        fontSize: 11.8,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                      ),
                     ),
                   ),
                 ],
               ),
             )
-          else
-            _codeBar(
-              context,
-              label: 'كود الباركود',
-              code: row.accessCode ?? '',
-              icon: Icons.qr_code_2,
-              isDark: isDark,
-              copiedMessage: 'تم نسخ كود باركود جامع (${row.name}): ${row.accessCode} 📋',
+          else if (code.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 7, 11, 7),
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: isDark ? 0.10 : 0.055),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: primary.withValues(alpha: isDark ? 0.28 : 0.18),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.qr_code_2_rounded, size: 18, color: primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'كود الإدارة',
+                          style: AppTypography.font(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: textSecondary,
+                          ),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            code,
+                            maxLines: 1,
+                            textDirection: TextDirection.ltr,
+                            style: AppTypography.font(
+                              fontSize: 13.8,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.9,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AdminCardIconAction(
+                    icon: Icons.qr_code_rounded,
+                    tooltip: 'عرض الباركود',
+                    color: primary,
+                    onPressed: () => showMihrabQrSheet(
+                      context: context,
+                      title: 'باركود إدارة المسجد',
+                      name: row.name,
+                      subtitle: row.city,
+                      code: code,
+                      icon: Icons.mosque_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  AdminCardIconAction(
+                    icon: Icons.copy_rounded,
+                    tooltip: 'نسخ الكود',
+                    color: primary,
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: code));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('تم نسخ كود (${row.name}): $code'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
-          if (usedToken.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _codeBar(
-              context,
-              label: 'الكود المستخدم للتسجيل',
-              code: usedToken,
-              icon: Icons.vpn_key_outlined,
-              isDark: isDark,
-              small: true,
-              copiedMessage: 'تم نسخ كود التسجيل المستخدم ($usedToken) 📋',
-            ),
-          ],
-          const SizedBox(height: 12),
+
+          const SizedBox(height: 11),
+          Divider(height: 1, thickness: 0.9, color: hairline),
+          const SizedBox(height: 10),
+
+          // الأرقام وزر الحذف
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
-            runSpacing: 10,
+            runSpacing: 8,
             children: [
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _chip('${row.halaqatCount} حلقات', icon: Icons.menu_book, isDark: isDark),
-                  _chip('${row.sheikhsCount} مشايخ', icon: Icons.person, isDark: isDark),
-                  _chip('${row.studentsCount} طلاب', icon: Icons.people, isDark: isDark),
+                  _metaChip(
+                    '${row.halaqatCount} حلقات',
+                    icon: Icons.menu_book_outlined,
+                    isDark: isDark,
+                    textSecondary: textSecondary,
+                  ),
+                  _metaChip(
+                    '${row.sheikhsCount} مشايخ',
+                    icon: Icons.person_outline_rounded,
+                    isDark: isDark,
+                    textSecondary: textSecondary,
+                  ),
+                  _metaChip(
+                    '${row.studentsCount} طلاب',
+                    icon: Icons.groups_outlined,
+                    isDark: isDark,
+                    textSecondary: textSecondary,
+                  ),
                 ],
               ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.redAccent,
-                  side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.6)),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  visualDensity: VisualDensity.compact,
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: () async {
+                    final deleted = await DeleteMosqueConfirmDialog.show(
+                      context,
+                      _asMosque(),
+                    );
+                    if (deleted == true) onDeleted?.call();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: dangerColor.withValues(
+                        alpha: isDark ? 0.14 : 0.08,
+                      ),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: dangerColor.withValues(
+                          alpha: isDark ? 0.38 : 0.28,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_forever_outlined,
+                          size: 15,
+                          color: dangerColor,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'حذف الجامع بالكامل',
+                          style: AppTypography.font(
+                            fontSize: 11.4,
+                            fontWeight: FontWeight.w800,
+                            color: dangerColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                icon: const Icon(Icons.delete_forever, size: 16),
-                label: const Text(
-                  'حذف الجامع بالكامل',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                ),
-                onPressed: () async {
-                  final deleted = await showDialog<bool>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => DeleteMosqueConfirmDialog(mosque: _asMosque()),
-                  );
-                  if (deleted == true) onDeleted?.call();
-                },
               ),
             ],
           ),
@@ -212,102 +359,32 @@ class MinistryMosqueCard extends StatelessWidget {
     );
   }
 
-  Widget _chip(
+  Widget _metaChip(
     String text, {
-    IconData? icon,
-    Color? color,
-    Color? textColor,
-    bool bold = false,
-    bool isDark = false,
+    required IconData icon,
+    required bool isDark,
+    required Color textSecondary,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
-        color: color ?? (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05)),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: isDark ? Colors.white60 : Colors.black54),
-            const SizedBox(width: 4),
-          ],
+          Icon(icon, size: 12.5, color: textSecondary),
+          const SizedBox(width: 4),
           Text(
             text,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              color: textColor ?? (isDark ? Colors.white70 : Colors.black87),
+            style: AppTypography.font(
+              fontSize: 11.2,
+              fontWeight: FontWeight.w600,
+              color: textSecondary,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _codeBar(
-    BuildContext context, {
-    required String label,
-    required String code,
-    required IconData icon,
-    required bool isDark,
-    required String copiedMessage,
-    bool small = false,
-  }) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: small ? 6 : 8),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.black26 : Colors.grey[100],
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.grey[300]!),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: small ? 15 : 20, color: small ? null : AppColors.emeraldPrimary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    code,
-                    maxLines: 1,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontWeight: small ? FontWeight.bold : FontWeight.w900,
-                      fontSize: small ? 12 : 14,
-                      letterSpacing: small ? 0 : 1,
-                      color: small
-                          ? (isDark ? Colors.white70 : Colors.black87)
-                          : AppColors.emeraldPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: 'نسخ',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.copy, size: small ? 14 : 16, color: AppColors.emeraldPrimary),
-            onPressed: code.isEmpty
-                ? null
-                : () {
-                    Clipboard.setData(ClipboardData(text: code));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(copiedMessage), duration: const Duration(seconds: 2)),
-                    );
-                  },
           ),
         ],
       ),

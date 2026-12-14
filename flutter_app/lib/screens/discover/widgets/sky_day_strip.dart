@@ -152,6 +152,9 @@ class SkyDayStrip extends StatefulWidget {
   /// لحظة ثابتة بدل الساعة (للاختبار والمعاينة).
   final DateTime? now;
 
+  /// لون سطر طور القمر أسفل لوحة السماء (يُضبط ليلائم الخلفية الفاتحة أو الداكنة).
+  final Color? moonTextColor;
+
   const SkyDayStrip({
     super.key,
     required this.latitude,
@@ -159,6 +162,7 @@ class SkyDayStrip extends StatefulWidget {
     required this.sunrise,
     required this.sunset,
     this.now,
+    this.moonTextColor,
   });
 
   @override
@@ -278,8 +282,8 @@ class _SkyDayStripState extends State<SkyDayStrip> {
                         'القمر: ${s.phaseName} · ${s.illuminationPercent}%',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: widget.moonTextColor ?? Colors.white,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                         ),

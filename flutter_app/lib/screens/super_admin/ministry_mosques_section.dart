@@ -5,30 +5,27 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/datasources/ministry_remote.dart';
+import '../../presentation/widgets/mihrab_responsive.dart';
 import '../../services/data_service.dart';
+import '../admin/widgets/admin_glass_sheets.dart';
 import 'ministry_mosque_card.dart';
 import 'ministry_overview_card.dart';
 
-/// قسم المساجد في لوحة المشرف العام.
-///
-/// يعمل على مستوى الدولة: الأرقام والقائمة يحسبهما الخادم بصفحات وبحث وتصفية بالمدينة،
-/// فلا يحمّل الجهاز بيانات المنصة كلها. إن لم تكن ترقية الخادم مطبَّقة (`scale_sync.sql`)
-/// يعرض القائمة القديمة المبنية من النسخة المحلية كما كانت.
+/// قسم الإحصائيات والمساجد في لوحة المشرف العام بالتصميم الزجاجي الموحّد.
 class MinistryMosquesSection extends StatefulWidget {
-  /// سجل أكواد التسجيل المستعملة (لإظهار تاريخ التسجيل والكود على بطاقة الجامع).
   final List<Map<String, dynamic>> history;
-
-  /// يُشعَر عند السحب للتحديث في الشاشة الأم.
   final Listenable? refresh;
-
-  /// للاختبار.
   final MinistryRemote? remote;
+
+  /// إظهار بطاقة إحصائيات المنصة الشاملة (تُحجب في لوحة المشرف العام حتى يُدخل المالك رمز الإظهار).
+  final bool showOverview;
 
   const MinistryMosquesSection({
     super.key,
     required this.history,
     this.refresh,
     this.remote,
+    this.showOverview = true,
   });
 
   @override
@@ -50,8 +47,6 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
   int _total = 0;
   String? _city;
   bool _loadingMore = false;
-
-  /// رقم الطلب الأحدث: ردّ متأخر لطلب قديم (بحث سبقه آخر) لا يكتب فوق الأحدث.
   int _generation = 0;
 
   @override
@@ -84,11 +79,13 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
     final ov = results[0] as MinistryResult<MinistryOverview>;
     final page = results[1] as MinistryResult<MinistryPage>;
 
-    if (ov.status == MinistryStatus.unsupported || page.status == MinistryStatus.unsupported) {
+    if (ov.status == MinistryStatus.unsupported ||
+        page.status == MinistryStatus.unsupported) {
       setState(() => _mode = _Mode.legacy);
       return;
     }
-    if (ov.status == MinistryStatus.unauthorized || page.status == MinistryStatus.unauthorized) {
+    if (ov.status == MinistryStatus.unauthorized ||
+        page.status == MinistryStatus.unauthorized) {
       setState(() => _mode = _Mode.unauthorized);
       return;
     }
@@ -104,15 +101,20 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
     });
   }
 
-  /// بحث أو تصفية جديدة: الصفحة الأولى من جديد (الملخص لا يتغير بالبحث).
   Future<void> _requery() async {
     final gen = ++_generation;
-    final page = await _remote.mosques(search: _search.text, city: _city, limit: _pageSize);
+    final page = await _remote.mosques(
+      search: _search.text,
+      city: _city,
+      limit: _pageSize,
+    );
     if (!mounted || gen != _generation) return;
     if (!page.ok) {
-      setState(() => _mode = page.status == MinistryStatus.unauthorized
-          ? _Mode.unauthorized
-          : _Mode.failed);
+      setState(
+        () => _mode = page.status == MinistryStatus.unauthorized
+            ? _Mode.unauthorized
+            : _Mode.failed,
+      );
       return;
     }
     setState(() {
@@ -146,7 +148,7 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
   void _onSearchChanged(String _) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
-      if (_mode == _Mode.legacy) {
+      if (_mode == _Mode.legacy || _mode == _Mode.failed) {
         setState(() {});
       } else {
         _requery();
@@ -156,17 +158,20 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
 
   void _setCity(String? city) {
     setState(() => _city = city);
-    if (_mode != _Mode.legacy) _requery();
+    if (_mode == _Mode.server) _requery();
   }
 
   ({String? date, String token}) _regInfo(MinistryMosqueRow r) {
     for (final h in widget.history) {
-      final code = (h['mosqueAccessCode'] ?? '').toString().trim().toUpperCase();
+      final code =
+          (h['mosqueAccessCode'] ?? '').toString().trim().toUpperCase();
       final name = (h['mosqueName'] ?? '').toString().trim();
       final mine = (r.accessCode ?? '').trim().toUpperCase();
-      if ((code.isNotEmpty && code == mine) || (name.isNotEmpty && name == r.name.trim())) {
+      if ((code.isNotEmpty && code == mine) ||
+          (name.isNotEmpty && name == r.name.trim())) {
         final raw = (h['timestamp'] ?? '').toString().trim();
-        final date = raw.isEmpty ? null : (raw.contains('T') ? raw.split('T')[0] : raw);
+        final date =
+            raw.isEmpty ? null : (raw.contains('T') ? raw.split('T')[0] : raw);
         return (date: date, token: (h['token'] ?? '').toString().trim());
       }
     }
@@ -190,40 +195,48 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
 
     return switch (_mode) {
       _Mode.loading => const Padding(
-          padding: EdgeInsets.symmetric(vertical: 40),
+          padding: EdgeInsets.symmetric(vertical: 36),
           child: Center(child: CircularProgressIndicator()),
         ),
       _Mode.unauthorized => _message(
-          Icons.lock_outline,
+          context,
+          Icons.lock_outline_rounded,
           'هذا الحساب غير مسجَّل كمشرف عام على الخادم، فلا تُعرض أرقام المنصة.',
           isDark,
         ),
-      // تعذّر الخادم (لا إنترنت مثلاً): تبقى النسخة المحلية ظاهرة كما كانت قبل هذه
-      // اللوحة، مع شريط يعيد المحاولة، بدل أن تختفي القائمة كلها.
       _Mode.failed => _legacy(context, isDark, offline: true),
       _Mode.legacy => _legacy(context, isDark),
       _Mode.server => _server(context, isDark),
     };
   }
 
-  Widget _message(IconData icon, String text, bool isDark, {bool retry = false}) {
-    return Container(
+  Widget _message(
+    BuildContext context,
+    IconData icon,
+    String text,
+    bool isDark, {
+    bool retry = false,
+  }) {
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    return AdminCalmCard(
+      borderRadius: 16,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey[100],
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: Column(
         children: [
-          Icon(icon, size: 32, color: Colors.grey),
+          Icon(icon, size: 30, color: textSecondary),
           const SizedBox(height: 8),
-          Text(text, textAlign: TextAlign.center),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: AppTypography.font(fontSize: 13.2, color: textSecondary),
+          ),
           if (retry) ...[
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _reload,
-              icon: const Icon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
+            const SizedBox(height: 10),
+            AdminHeaderActionPill(
+              label: 'إعادة المحاولة',
+              icon: Icons.refresh_rounded,
+              onTap: _reload,
             ),
           ],
         ],
@@ -231,94 +244,148 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
     );
   }
 
-  Widget _searchField(bool isDark) {
+  Widget _searchField(BuildContext context, bool isDark) {
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
     return TextField(
       controller: _search,
       onChanged: _onSearchChanged,
       textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: 'ابحث باسم الجامع أو المدينة أو العنوان',
-        prefixIcon: const Icon(Icons.search),
+      style: AppTypography.font(fontSize: 13.5, color: textPrimary),
+      decoration: adminInputDecoration(
+        context,
+        label: 'ابحث باسم الجامع أو المدينة أو العنوان',
+        prefixIcon: Icons.search_rounded,
+      ).copyWith(
         suffixIcon: _search.text.isEmpty
             ? null
             : IconButton(
-                icon: const Icon(Icons.clear),
+                icon: const Icon(Icons.clear_rounded, size: 18),
                 onPressed: () {
                   _search.clear();
                   _onSearchChanged('');
                 },
               ),
-        filled: true,
-        fillColor: isDark ? Colors.white10 : Colors.grey[100],
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(vertical: 12),
       ),
     );
   }
 
   Widget _server(BuildContext context, bool isDark) {
+    final data = context.read<DataService>();
+    final primary = Theme.of(context).colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
     final remaining = _total - _rows.length;
+
+    final events = data.getCommunityEvents();
+    final publicCount = events.where((e) => e.eventStatus != 'archived').length;
+    final archivedCount =
+        events.where((e) => e.eventStatus == 'archived').length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_overview != null)
-          MinistryOverviewCard(overview: _overview!, selectedCity: _city, onCity: _setCity),
-        const SizedBox(height: 20),
+        if (widget.showOverview && _overview != null) ...[
+          MinistryOverviewCard(
+            overview: _overview!,
+            selectedCity: _city,
+            onCity: _setCity,
+            publicLessonsCount: publicCount > 0 ? publicCount : null,
+            archivedLessonsCount: archivedCount > 0 ? archivedCount : null,
+          ),
+          const SizedBox(height: 18),
+        ],
         Row(
           children: [
-            Icon(Icons.mosque_rounded, color: AppColors.emeraldPrimary),
+            Icon(Icons.mosque_outlined, size: 20, color: primary),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 'المساجد المسجلة في المنصة ($_total)',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: AppTypography.font(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
               ),
             ),
             if (_city != null)
-              ActionChip(
-                label: Text('المدينة: $_city ✕', style: const TextStyle(fontSize: 11)),
-                onPressed: () => _setCity(null),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _setCity(null),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: isDark ? 0.18 : 0.11),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'المدينة: $_city ✕',
+                      style: AppTypography.font(
+                        fontSize: 11.4,
+                        fontWeight: FontWeight.w800,
+                        color: primary,
+                      ),
+                    ),
+                  ),
+                ),
               ),
           ],
         ),
-        const SizedBox(height: 12),
-        _searchField(isDark),
+        const SizedBox(height: 10),
+        _searchField(context, isDark),
         const SizedBox(height: 12),
         if (_rows.isEmpty)
-          _message(Icons.search_off, 'لا توجد مساجد مطابقة.', isDark)
+          _message(context, Icons.search_off_rounded, 'لا توجد مساجد مطابقة.',
+              isDark)
         else
-          for (final r in _rows) ...[
-            _card(r, onDeleted: () {
-              setState(() {
-                _rows.removeWhere((x) => x.id == r.id);
-                _total = (_total - 1).clamp(0, 1 << 31);
-              });
-              _reload();
-            }),
-            const SizedBox(height: 14),
-          ],
-        if (remaining > 0)
+          MihrabResponsiveGrid(
+            maxColumns: 2,
+            twoColAt: 720,
+            horizontalGap: 12,
+            verticalGap: 11,
+            children: [
+              for (final r in _rows)
+                _card(
+                  r,
+                  onDeleted: () {
+                    setState(() {
+                      _rows.removeWhere((x) => x.id == r.id);
+                      _total = (_total - 1).clamp(0, 1 << 31);
+                    });
+                    _reload();
+                  },
+                ),
+            ],
+          ),
+        if (remaining > 0) ...[
+          const SizedBox(height: 4),
           Center(
-            child: OutlinedButton.icon(
-              onPressed: _loadingMore ? null : _loadMore,
-              icon: _loadingMore
-                  ? const SizedBox(
-                      width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.expand_more),
-              label: Text('تحميل المزيد ($remaining متبقٍ)'),
+            child: AdminHeaderActionPill(
+              label: _loadingMore
+                  ? 'جارٍ التحميل...'
+                  : 'تحميل المزيد ($remaining متبقٍ)',
+              icon: Icons.expand_more_rounded,
+              onTap: _loadingMore ? () {} : _loadMore,
             ),
           ),
+        ],
       ],
     );
   }
 
-  // ---------- الوضع القديم: لا ترقية في الخادم، القائمة من النسخة المحلية ----------
-
   Widget _legacy(BuildContext context, bool isDark, {bool offline = false}) {
     final data = context.read<DataService>();
+    final primary = Theme.of(context).colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final warnColor =
+        isDark ? const Color(0xFFD8AE62) : const Color(0xFFA6782A);
+
     return AnimatedBuilder(
       animation: data,
       builder: (context, _) {
@@ -351,34 +418,49 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
         ];
 
         final orphans = widget.history.where((h) {
-          final hCode = (h['mosqueAccessCode'] ?? '').toString().trim().toUpperCase();
+          final hCode =
+              (h['mosqueAccessCode'] ?? '').toString().trim().toUpperCase();
           final hName = (h['mosqueName'] ?? '').toString().trim();
-          return !all.any((m) =>
-              (hCode.isNotEmpty && m.accessCode.trim().toUpperCase() == hCode) ||
-              (hName.isNotEmpty && m.name.trim() == hName));
+          return !all.any(
+            (m) =>
+                (hCode.isNotEmpty &&
+                    m.accessCode.trim().toUpperCase() == hCode) ||
+                (hName.isNotEmpty && m.name.trim() == hName),
+          );
         }).toList();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (offline) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
+              AdminCalmCard(
+                borderRadius: 14,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 child: Row(
                   children: [
-                    const Icon(Icons.cloud_off_outlined, size: 18, color: Colors.orange),
+                    Icon(Icons.cloud_off_outlined, size: 18, color: warnColor),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'تعذّر جلب أرقام المنصة من الخادم الآن؛ تُعرض النسخة المحفوظة على هذا الجهاز.',
-                        style: TextStyle(fontSize: 12),
+                        style: AppTypography.font(
+                          fontSize: 11.8,
+                          color: textSecondary,
+                        ),
                       ),
                     ),
-                    TextButton(onPressed: _reload, child: const Text('أعد المحاولة')),
+                    TextButton(
+                      onPressed: _reload,
+                      child: Text(
+                        'أعد المحاولة',
+                        style: AppTypography.font(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: primary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -386,54 +468,65 @@ class _MinistryMosquesSectionState extends State<MinistryMosquesSection> {
             ],
             Row(
               children: [
-                Icon(Icons.mosque_rounded, color: AppColors.emeraldPrimary),
+                Icon(Icons.mosque_outlined, size: 20, color: primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'المساجد المسجلة في المنصة (${all.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: AppTypography.font(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            _searchField(isDark),
+            const SizedBox(height: 10),
+            _searchField(context, isDark),
             const SizedBox(height: 12),
             if (rows.isEmpty)
-              _message(Icons.search_off, 'لا توجد مساجد مسجلة في المنصة حالياً', isDark)
+              _message(
+                context,
+                Icons.search_off_rounded,
+                'لا توجد مساجد مسجلة في المنصة حالياً',
+                isDark,
+              )
             else
-              for (final r in rows) ...[
-                _card(r),
-                const SizedBox(height: 14),
-              ],
+              MihrabResponsiveGrid(
+                maxColumns: 2,
+                twoColAt: 720,
+                horizontalGap: 12,
+                verticalGap: 11,
+                children: [
+                  for (final r in rows) _card(r),
+                ],
+              ),
             if (orphans.isNotEmpty) ...[
-              const SizedBox(height: 22),
+              const SizedBox(height: 18),
               Text(
                 'سجلات تسجيل سابقة أخرى (${orphans.length})',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey),
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: textSecondary,
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               for (final h in orphans.reversed) ...[
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text((h['mosqueName'] ?? 'مسجد سابق').toString(),
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      if ((h['token'] ?? '').toString().isNotEmpty)
-                        Text('الكود المستخدم: ${h['token']}',
-                            style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    ],
+                AdminCalmCard(
+                  borderRadius: 14,
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    (h['mosqueName'] ?? 'مسجد سابق').toString(),
+                    style: AppTypography.font(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: textPrimary,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
               ],
             ],
           ],

@@ -502,8 +502,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('عرض سجل الحضور حسب'), findsOneWidget);
-      expect(find.text('لم يرصد ⚪'), findsWidgets);
+      expect(find.byKey(const ValueKey('studentAttendanceFilterPill')), findsOneWidget);
+      expect(find.text('لم يرصد'), findsWidgets);
     });
   });
 }

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../models/models.dart';
 import '../../../services/data_service.dart';
-import '../../../presentation/widgets/widgets.dart';
+import '../../../presentation/widgets/mihrab_responsive.dart';
+import '../../admin/widgets/admin_glass_sheets.dart';
 import '../dialogs/sheikh_trip_form_dialog.dart';
 
 class SheikhTripsTab extends StatefulWidget {
@@ -13,6 +15,8 @@ class SheikhTripsTab extends StatefulWidget {
   final List<Halaqa> halaqat;
   final List<Sheikh> allSheikhs;
   final bool isDark;
+  final VoidCallback? onBack;
+  final double bottomPadding;
 
   const SheikhTripsTab({
     super.key,
@@ -21,6 +25,8 @@ class SheikhTripsTab extends StatefulWidget {
     required this.halaqat,
     required this.allSheikhs,
     required this.isDark,
+    this.onBack,
+    this.bottomPadding = 20,
   });
 
   @override
@@ -28,287 +34,303 @@ class SheikhTripsTab extends StatefulWidget {
 }
 
 class _SheikhTripsTabState extends State<SheikhTripsTab> {
-  void _confirmDeleteTrip(BuildContext context, DataService data, Trip trip) {
-    showDialog(
+  Future<void> _confirmDeleteTrip(
+    BuildContext context,
+    DataService data,
+    Trip trip,
+  ) async {
+    final confirmed = await showMihrabConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('تأكيد حذف الرحلة', style: AppTypography.dialogTitle(context)),
-        content: Text(
-          'هل أنت متأكد من حذف رحلة "${trip.title}"؟',
-          style: AppTypography.verveSubtitle(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: AppTypography.buttonText(color: AppColors.terracottaPrimary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () {
-              data.deleteTrip(trip.id);
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('تم حذف الرحلة بنجاح')),
-              );
-            },
-            child: Text('حذف', style: AppTypography.buttonText()),
-          ),
-        ],
-      ),
+      title: 'حذف الرحلة',
+      message: 'هل أنت متأكد من حذف رحلة "${trip.title}"؟',
+      confirmLabel: 'حذف',
     );
+    if (confirmed == true) {
+      data.deleteTrip(trip.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم حذف الرحلة')),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<DataService>();
+    final theme = Theme.of(context);
+    final isDark = widget.isDark || theme.brightness == Brightness.dark;
+    final primary = theme.colorScheme.primary;
+    final textPrimary = isDark ? Colors.white : AppColors.lightTextPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final dividerColor = primary.withValues(alpha: isDark ? 0.16 : 0.10);
+
     final trips = data.getTrips();
     final sheikhHalaqaIds = widget.halaqat.map((h) => h.id).toSet();
     final myTrips = trips
-        .where((t) => t.halaqaIds.isEmpty || t.halaqaIds.any((hId) => sheikhHalaqaIds.contains(hId)))
+        .where(
+          (t) =>
+              t.halaqaIds.isEmpty ||
+              t.halaqaIds.any((hId) => sheikhHalaqaIds.contains(hId)),
+        )
         .toList();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white12 : Colors.black12;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header Row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Text(
-                'رحلات وأنشطة الحلقة (${myTrips.length})',
-                style: AppTypography.verveHeaderTitle(context),
+        AdminSectionHeader(
+          title: 'رحلات وأنشطة الحلقة',
+          count: myTrips.length,
+          onBack: widget.onBack,
+          bottomRow: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AdminHeaderActionPill(
+              label: 'إضافة رحلة',
+              icon: Icons.add_rounded,
+              filled: true,
+              onTap: () => showSheikhTripFormDialog(
+                context,
+                data,
+                widget.sheikh,
+                widget.students,
+                widget.halaqat,
+                widget.allSheikhs,
+                onSaved: () => setState(() {}),
               ),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.terracottaPrimary,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                ),
-                onPressed: () => showSheikhTripFormDialog(
-                  context,
-                  data,
-                  widget.sheikh,
-                  widget.students,
-                  widget.halaqat,
-                  widget.allSheikhs,
-                  onSaved: () => setState(() {}),
-                ),
-                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                label: Text('تنظيم رحلة جديدة 🚌', style: AppTypography.buttonText()),
-              ),
-            ],
+            ),
           ),
         ),
-        const SizedBox(height: 6),
-
-        // Verve Minimal Note
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            'إدارة وتنظيم الخرجات والأنشطة الترفيهية والتثقيفية لطلاب الحلقة مع تحديد المواعيد والأغراض المطلوبة.',
-            style: AppTypography.verveSubtitle(context),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Verve Minimalist List
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => context.read<DataService>().syncWithSupabase(),
             child: myTrips.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      48,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
                     children: [
-                      SizedBox(height: MediaQuery.of(context).size.height * 0.2),
                       Center(
                         child: Text(
                           'لا توجد رحلات مجدولة لحلقتك حالياً',
-                          style: AppTypography.verveSubtitle(context),
+                          textAlign: TextAlign.center,
+                          style: AppTypography.font(
+                            fontSize: 14,
+                            color: textSecondary,
+                          ),
                         ),
                       ),
                     ],
                   )
-                : ListView.separated(
+                : MihrabResponsiveListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      4,
+                      16,
+                      widget.bottomPadding + 20,
+                    ),
+                    maxColumns: 2,
+                    twoColAt: 720,
+                    maxContentWidth: 1160,
+                    horizontalGap: 12,
+                    verticalGap: 10,
                     itemCount: myTrips.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, thickness: 0.8, color: dividerColor),
                     itemBuilder: (context, idx) {
-              final trip = myTrips[idx];
-              final targetedCount = trip.studentIds.isEmpty
-                  ? widget.students.length
-                  : widget.students.where((s) => trip.studentIds.contains(s.id)).length;
-              final serialNumber = (idx + 1).toString().padLeft(2, '0');
+                      final trip = myTrips[idx];
+                      final targetedCount = trip.studentIds.isEmpty
+                          ? widget.students.length
+                          : widget.students
+                              .where((s) => trip.studentIds.contains(s.id))
+                              .length;
+                      final statusColor =
+                          trip.isUpcoming ? primary : textSecondary;
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isMobile = constraints.maxWidth < 600;
-
-                    final actionsRow = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'تعديل الرحلة',
-                          icon: Icon(Icons.edit_outlined, color: AppTheme.gold, size: 20),
-                          onPressed: () => showSheikhTripFormDialog(
-                            context,
-                            data,
-                            widget.sheikh,
-                            widget.students,
-                            widget.halaqat,
-                            widget.allSheikhs,
-                            trip: trip,
-                            onSaved: () => setState(() {}),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'حذف الرحلة',
-                          icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
-                          onPressed: () => _confirmDeleteTrip(context, data, trip),
-                        ),
-                      ],
-                    );
-
-                    final badgesColumn = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'التجمع: ${trip.meetingTime}',
-                          style: AppTypography.bodyRegular(context),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
+                      return AdminCalmCard(
+                        padding: const EdgeInsets.fromLTRB(14, 13, 14, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            UnifiedBadge(
-                              label: trip.isUpcoming ? 'رحلة قادمة 🚀' : 'مكتملة',
-                              backgroundColor: trip.isUpcoming
-                                  ? AppColors.terracottaPrimary.withValues(alpha: 0.1)
-                                  : Colors.grey.withValues(alpha: 0.15),
-                              textColor: trip.isUpcoming ? AppColors.terracottaPrimary : Colors.grey,
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    trip.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.font(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(
+                                      alpha: isDark ? 0.18 : 0.11,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: statusColor.withValues(
+                                        alpha: isDark ? 0.44 : 0.28,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    trip.isUpcoming ? 'قادمة' : 'مكتملة',
+                                    style: AppTypography.font(
+                                      fontSize: 11.2,
+                                      fontWeight: FontWeight.w800,
+                                      color: statusColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            UnifiedBadge(
-                              label: '$targetedCount طالب مستهدف',
-                              backgroundColor: AppColors.gold.withValues(alpha: 0.15),
-                              textColor: AppColors.goldDark,
+                            const SizedBox(height: 7),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 6,
+                              children: [
+                                _TripMetaChip(
+                                  icon: Icons.place_outlined,
+                                  text: trip.destination,
+                                  color: textSecondary,
+                                ),
+                                _TripMetaChip(
+                                  icon: Icons.calendar_today_outlined,
+                                  text: DateFormat('yyyy/MM/dd')
+                                      .format(trip.tripDate),
+                                  color: textSecondary,
+                                ),
+                                if (trip.meetingTime.trim().isNotEmpty)
+                                  _TripMetaChip(
+                                    icon: Icons.access_time_rounded,
+                                    text: 'التجمع: ${trip.meetingTime}',
+                                    color: textSecondary,
+                                  ),
+                                _TripMetaChip(
+                                  icon: Icons.groups_outlined,
+                                  text: '$targetedCount طالب',
+                                  color: AppColors.goldDark,
+                                ),
+                              ],
                             ),
-                            if (trip.requirements.isNotEmpty)
-                              UnifiedBadge(
-                                label: '🎒 ${trip.requirements}',
-                                backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-                                textColor: isDark ? Colors.white70 : AppColors.obsidianEspresso,
+                            if (trip.requirements.trim().isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.backpack_outlined,
+                                    size: 14.5,
+                                    color: textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      trip.requirements,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.font(
+                                        fontSize: 12.2,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                            ],
+                            const SizedBox(height: 10),
+                            Divider(
+                              height: 1,
+                              thickness: 0.85,
+                              color: dividerColor,
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                AdminCardIconAction(
+                                  icon: Icons.edit_outlined,
+                                  tooltip: 'تعديل الرحلة',
+                                  color: primary,
+                                  onPressed: () => showSheikhTripFormDialog(
+                                    context,
+                                    data,
+                                    widget.sheikh,
+                                    widget.students,
+                                    widget.halaqat,
+                                    widget.allSheikhs,
+                                    trip: trip,
+                                    onSaved: () => setState(() {}),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AdminCardIconAction(
+                                  icon: Icons.delete_outline_rounded,
+                                  tooltip: 'حذف الرحلة',
+                                  color: Colors.redAccent,
+                                  onPressed: () =>
+                                      _confirmDeleteTrip(context, data, trip),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
-                    );
-
-                    if (isMobile) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: 32,
-                                child: Text(
-                                  serialNumber,
-                                  style: AppTypography.verveNumber(context),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      trip.title,
-                                      style: AppTypography.verveTitle(context),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'الوجهة: ${trip.destination} • الموعد: ${DateFormat('yyyy/MM/dd').format(trip.tripDate)}',
-                                      style: AppTypography.verveSubtitle(context),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              actionsRow,
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 38),
-                            child: badgesColumn,
-                          ),
-                        ],
                       );
-                    }
-
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        // 01, 02 Serial Number
-                        SizedBox(
-                          width: 48,
-                          child: Text(
-                            serialNumber,
-                            style: AppTypography.verveNumber(context),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Trip Title & Destination
-                        Expanded(
-                          flex: 3,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                trip.title,
-                                style: AppTypography.verveTitle(context),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'الوجهة: ${trip.destination} • الموعد: ${DateFormat('yyyy/MM/dd').format(trip.tripDate)}',
-                                style: AppTypography.verveSubtitle(context),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Badges & Logistics
-                        Expanded(
-                          flex: 4,
-                          child: badgesColumn,
-                        ),
-
-                        // Clean Actions
-                        actionsRow,
-                      ],
-                    );
-                  },
-                ),
-              );
-            },
+                    },
+                  ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
+
+class _TripMetaChip extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  const _TripMetaChip({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.font(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

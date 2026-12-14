@@ -11,6 +11,7 @@ import '../../services/data_service.dart';
 import '../../services/lesson_audio_engine.dart';
 import '../../services/lesson_audio_importer.dart';
 import '../../services/lesson_schedule.dart';
+import '../admin/widgets/admin_glass_sheets.dart';
 import 'sheikh_live_lesson_screen.dart';
 
 /// ملف اختاره المستخدم.
@@ -175,17 +176,47 @@ class LessonAudioImportFlow {
   }
 
   static Future<void> _showProblem(BuildContext context, String message) {
-    return showDialog<void>(
+    return showMihrabGlassSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        icon: Icon(Icons.error_outline_rounded, color: AppColors.terracottaPrimary, size: 40),
-        title: const Text('لم يُرفع التسجيل', textAlign: TextAlign.center),
-        content: SelectableText(message, textAlign: TextAlign.center),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
-        ],
-      ),
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final textSecondary =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+        return MihrabGlassSheetContainer(
+          title: 'لم يُرفع التسجيل',
+          icon: Icons.error_outline_rounded,
+          accentColor: AppColors.terracottaPrimary,
+          body: SelectableText(
+            message,
+            textAlign: TextAlign.center,
+            style: AppTypography.font(
+              fontSize: 13.5,
+              height: 1.55,
+              color: textSecondary,
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                'حسناً',
+                style: AppTypography.font(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

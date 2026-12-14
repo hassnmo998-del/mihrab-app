@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_app/models/models.dart';
 import 'package:flutter_app/services/data_service.dart';
 import 'package:flutter_app/theme/app_theme.dart';
-import 'package:flutter_app/widgets/qr_dialogs.dart';
 
 import 'package:flutter_app/screens/mosque_admin_screen.dart';
 import 'package:flutter_app/screens/admin/tabs/admin_sheikhs_tab.dart';
@@ -23,6 +22,8 @@ import 'package:flutter_app/screens/admin/tabs/admin_messages_tab.dart';
 
 import 'package:flutter_app/screens/sheikh_screen.dart';
 import 'package:flutter_app/screens/sheikh/tabs/sheikh_attendance_tab.dart';
+import 'package:flutter_app/screens/sheikh/tabs/sheikh_events_tab.dart';
+import 'package:flutter_app/screens/sheikh/tabs/sheikh_initiatives_tab.dart';
 import 'package:flutter_app/screens/sheikh/tabs/sheikh_memorization_tab.dart';
 import 'package:flutter_app/screens/sheikh/tabs/sheikh_tracks_tab.dart';
 import 'package:flutter_app/screens/sheikh/tabs/sheikh_trips_tab.dart';
@@ -37,7 +38,6 @@ import 'package:flutter_app/screens/student/tabs/student_trips_tab.dart';
 import 'package:flutter_app/screens/student/tabs/student_rewards_tab.dart';
 import 'package:flutter_app/screens/student/tabs/student_points_tab.dart';
 import 'package:flutter_app/screens/student/tabs/student_contact_tab.dart';
-import 'package:flutter_app/screens/student/tabs/student_rankings_tab.dart';
 
 
 void main() {
@@ -128,28 +128,6 @@ void main() {
     });
   }
 
-  /// شريط التبويبات قابل للتمرير أفقياً، والتبويب البعيد قد لا يكون مرئياً ولا
-  /// قابلاً للضغط. نتحقق أولاً أن العنوان موجود فعلاً في الشريط ثم ننتقل إليه
-  /// عبر متحكّم التبويبات — نفس ما يفعله الضغط، لكن بلا اعتماد على موضع التمرير.
-  Future<void> tapTab(WidgetTester tester, String label) async {
-    // شريط التبويبات داخل NestedScrollView قد يخرج من الشجرة بعد التمرير داخل
-    // محتوى التبويب، فنعيده للأعلى قبل البحث عنه.
-    if (find.byType(TabBar).evaluate().isEmpty) {
-      final scrollable = find.byType(Scrollable);
-      if (scrollable.evaluate().isNotEmpty) {
-        await tester.drag(scrollable.first, const Offset(0, 800));
-        await tester.pumpAndSettle();
-      }
-    }
-    final tabBar = tester.widgetList<TabBar>(find.byType(TabBar)).first;
-    final index =
-        tabBar.tabs.indexWhere((t) => t is Tab && t.text == label);
-    expect(index, greaterThanOrEqualTo(0),
-        reason: 'لا يوجد تبويب بعنوان: $label');
-    tabBar.controller!.animateTo(index);
-    await tester.pumpAndSettle();
-  }
-
   /// ضغط عنصر داخل محتوى التبويب (زر أو بطاقة) لا عنصر في شريط التبويبات.
   Future<void> tapInBody(WidgetTester tester, String label) async {
     final target = find.text(label).first;
@@ -160,7 +138,7 @@ void main() {
   }
 
   group('Adversarial Tab Controller Stress Tests across Coordinators', () {
-    testWidgets('MosqueAdminScreen switches across all 11 tabs without error', (tester) async {
+    testWidgets('MosqueAdminScreen opens all 12 admin sections cleanly from the hub', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'mosque_admin',
@@ -173,51 +151,30 @@ void main() {
       await tester.pumpWidget(buildApp(const MosqueAdminScreen()));
       await tester.pumpAndSettle();
 
-      // Tab 0: Sheikhs
-      expect(find.byType(AdminSheikhsTab), findsOneWidget);
+      Future<void> openAndVerify(String cardKey, Type expectedWidget) async {
+        final finder = find.byKey(ValueKey(cardKey));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+        expect(find.byType(expectedWidget), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('adminSectionBackButton')));
+        await tester.pumpAndSettle();
+      }
 
-      // Tap Tab 1: Halaqat
-      await tapTab(tester, 'الحلقات القرآنية');
-      expect(find.byType(AdminHalaqatTab), findsOneWidget);
-
-      // Tap Tab 2: Students
-      await tapTab(tester, 'إدارة الطلاب');
-      expect(find.byType(AdminStudentsTab), findsOneWidget);
-
-      // Tap Tab 3: Courses
-      await tapTab(tester, 'الدورات الاستثنائية');
-      expect(find.byType(AdminCoursesTab), findsOneWidget);
-
-      // Tap Tab 4: Trips
-      await tapTab(tester, 'رحلات وأنشطة المسجد');
-      expect(find.byType(AdminTripsTab), findsOneWidget);
-
-      // Tap Tab 5: Tracks
-      await tapTab(tester, 'المناهج والمتون');
-      expect(find.byType(AdminTracksTab), findsOneWidget);
-
-      // Tap Tab 6: Rewards
-      await tapTab(tester, 'بنك الجوائز');
-      expect(find.byType(AdminRewardsTab), findsOneWidget);
-
-      // Tap Tab 7: Overview
-      await tapTab(tester, 'لوحة المتابعة الشاملة');
-      expect(find.byType(AdminOverviewTab), findsOneWidget);
-
-      // Tap Tab 8: Events
-      await tapTab(tester, 'الفعاليات ومجالس العلم');
-      expect(find.byType(AdminEventsTab), findsOneWidget);
-
-      // Tap Tab 9: Messages
-      await tapTab(tester, 'رسائل وتواصل الطلاب');
-      expect(find.byType(AdminMessagesTab), findsOneWidget);
-
-      // Tap Tab 10: Design Studio
-      await tapTab(tester, 'مركز التصاميم والطباعة');
-      expect(find.byType(AdminDesignStudioTab), findsOneWidget);
+      await openAndVerify('adminSectionCard_sheikhs', AdminSheikhsTab);
+      await openAndVerify('adminSectionCard_halaqat', AdminHalaqatTab);
+      await openAndVerify('adminSectionCard_students', AdminStudentsTab);
+      await openAndVerify('adminSectionCard_courses', AdminCoursesTab);
+      await openAndVerify('adminSectionCard_messages', AdminMessagesTab);
+      await openAndVerify('adminSectionCard_tracks', AdminTracksTab);
+      await openAndVerify('adminSectionCard_trips', AdminTripsTab);
+      await openAndVerify('adminSectionCard_rewards', AdminRewardsTab);
+      await openAndVerify('adminSectionCard_events', AdminEventsTab);
+      await openAndVerify('adminSectionCard_overview', AdminOverviewTab);
+      await openAndVerify('adminSectionCard_designStudio', AdminDesignStudioTab);
     });
 
-    testWidgets('SheikhScreen switches across all 7 tabs and onReciteTrack navigates to tab 1', (tester) async {
+    testWidgets('SheikhScreen opens all 9 Hub sections and onReciteTrack navigates to Memorization', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'sheikh',
@@ -231,40 +188,38 @@ void main() {
       await tester.pumpWidget(buildApp(const SheikhScreen()));
       await tester.pumpAndSettle();
 
-      // Tab 0: Attendance
-      expect(find.byType(SheikhAttendanceTab), findsOneWidget);
+      Future<void> openAndVerify(String cardKey, Type expectedWidget) async {
+        final finder = find.byKey(ValueKey(cardKey));
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+        expect(find.byType(expectedWidget), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('adminSectionBackButton')));
+        await tester.pumpAndSettle();
+      }
 
-      // Tab 1: Memorization
-      await tapTab(tester, 'رصد التسميع والقرآن');
-      expect(find.byType(SheikhMemorizationTab), findsOneWidget);
+      await openAndVerify('sheikhSectionCard_attendance', SheikhAttendanceTab);
+      await openAndVerify('sheikhSectionCard_students', SheikhStudentsTab);
+      await openAndVerify('sheikhSectionCard_memorization', SheikhMemorizationTab);
+      await openAndVerify('sheikhSectionCard_initiatives', SheikhInitiativesTab);
+      await openAndVerify('sheikhSectionCard_trips', SheikhTripsTab);
+      await openAndVerify('sheikhSectionCard_events', SheikhEventsTab);
+      await openAndVerify('sheikhSectionCard_messages', SheikhMessagesTab);
+      await openAndVerify('sheikhSectionCard_overview', SheikhOverviewTab);
 
-      // Tab 2: Tracks
-      await tapTab(tester, 'المناهج والمتون');
+      // Open Tracks and verify onReciteTrack jumps straight to Memorization
+      final tracksCard = find.byKey(const ValueKey('sheikhSectionCard_tracks'));
+      await tester.ensureVisible(tracksCard);
+      await tester.tap(tracksCard);
+      await tester.pumpAndSettle();
       expect(find.byType(SheikhTracksTab), findsOneWidget);
 
-      // Test onReciteTrack in SheikhTracksTab switches to Tab 1 (Memorization)
       expect(find.text('رصد تسميع'), findsOneWidget);
       await tapInBody(tester, 'رصد تسميع');
       expect(find.byType(SheikhMemorizationTab), findsOneWidget);
-
-      // Tab 3: Trips
-      await tapTab(tester, 'رحلات وأنشطة الحلقة');
-      expect(find.byType(SheikhTripsTab), findsOneWidget);
-
-      // Tab 4: Overview
-      await tapTab(tester, 'لوحة المتابعة الشاملة');
-      expect(find.byType(SheikhOverviewTab), findsOneWidget);
-
-      // Tab 5: Students
-      await tapTab(tester, 'طلاب الحلقة والـ QR');
-      expect(find.byType(SheikhStudentsTab), findsOneWidget);
-
-      // Tab 6: Messages
-      await tapTab(tester, 'رسائل وتواصل الأهل');
-      expect(find.byType(SheikhMessagesTab), findsOneWidget);
     });
 
-    testWidgets('StudentScreen switches across all 7 tabs cleanly', (tester) async {
+    testWidgets('StudentScreen navigates across all 6 hub sections cleanly', (tester) async {
       configureViewport(tester);
       dataService.setRoleSession(ActiveSession(
         role: 'student',
@@ -280,32 +235,26 @@ void main() {
       await tester.pumpWidget(buildApp(const StudentScreen()));
       await tester.pumpAndSettle();
 
-      // Tab 0: Progress
-      expect(find.byType(StudentProgressTab), findsOneWidget);
+      Future<void> openAndVerify(String keyName, Type expectedType, {String backKey = 'adminSectionBackButton'}) async {
+        final card = find.byKey(ValueKey(keyName));
+        await tester.ensureVisible(card);
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        expect(find.byType(expectedType), findsOneWidget);
+        await tester.tap(find.byKey(ValueKey(backKey)));
+        await tester.pumpAndSettle();
+      }
 
-      // Tab 1: Attendance
-      await tapTab(tester, 'سجل الحضور والالتزام');
-      expect(find.byType(StudentAttendanceTab), findsOneWidget);
-
-      // Tab 2: Trips
-      await tapTab(tester, 'رحلاتي وأنشطتي');
-      expect(find.byType(StudentTripsTab), findsOneWidget);
-
-      // Tab 3: Rewards
-      await tapTab(tester, 'متجر الجوائز');
-      expect(find.byType(StudentRewardsTab), findsOneWidget);
-
-      // Tab 4: Points
-      await tapTab(tester, 'سجل النقاط ');
-      expect(find.byType(StudentPointsTab), findsOneWidget);
-
-      // Tab 5: Contact
-      await tapTab(tester, 'تواصل مع الشيخ');
-      expect(find.byType(StudentContactTab), findsOneWidget);
-
-      // Tab 6: Rankings
-      await tapTab(tester, 'ترتيب الطالب');
-      expect(find.byType(StudentRankingsTab), findsOneWidget);
+      await openAndVerify('studentSectionCard_progress', StudentProgressTab);
+      await openAndVerify('studentSectionCard_attendance', StudentAttendanceTab);
+      await openAndVerify('studentSectionCard_rewards', StudentRewardsTab);
+      await openAndVerify('studentSectionCard_points', StudentPointsTab);
+      await openAndVerify('studentSectionCard_trips', StudentTripsTab);
+      await openAndVerify(
+        'studentSectionCard_contact',
+        StudentContactTab,
+        backKey: 'studentContactBackButton',
+      );
     });
   });
 
@@ -325,8 +274,10 @@ void main() {
       expect(find.text('أنس بن مالك'), findsOneWidget);
       expect(find.text('بلال بن رباح'), findsOneWidget);
 
-      // Search by partial name: "أنس"
-      final searchField = find.byType(TextField).first;
+      // Open collapsible search bar & search by partial name: "أنس"
+      await tester.tap(find.byKey(const ValueKey('adminStudentsSearchToggle')));
+      await tester.pumpAndSettle();
+      final searchField = find.byKey(const ValueKey('adminStudentsSearchField'));
       await tester.enterText(searchField, 'أنس');
       await tester.pumpAndSettle();
 
@@ -347,12 +298,13 @@ void main() {
       expect(find.text('أنس بن مالك'), findsOneWidget);
       expect(find.text('بلال بن رباح'), findsOneWidget);
 
-      // Dropdown filter: Select halaqa2 (حلقة الإمام الجزري)
-      final dropdown = find.byType(DropdownButtonFormField<String>).first;
-      await tester.tap(dropdown);
+      // Glass filter sheet: Select halaqa2 (حلقة الإمام الجزري)
+      await tester.tap(find.byKey(const ValueKey('adminStudentsFilterButton')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('حلقة الإمام الجزري').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
 
       expect(find.text('بلال بن رباح'), findsOneWidget);
@@ -370,8 +322,10 @@ void main() {
       expect(find.text('أنس بن مالك'), findsOneWidget);
       expect(find.text('بلال بن رباح'), findsOneWidget);
 
-      // Search for Bilal
-      final overviewSearch = find.byType(TextField).first;
+      // Open collapsible search and search for Bilal
+      await tester.tap(find.byKey(const ValueKey('adminOverviewSearchToggle')));
+      await tester.pumpAndSettle();
+      final overviewSearch = find.byKey(const ValueKey('adminOverviewSearchField'));
       await tester.enterText(overviewSearch, 'بلال');
       await tester.pumpAndSettle();
 
@@ -417,9 +371,9 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('100.0% نسبة الالتزام'), findsOneWidget);
-      // الحالة تظهر في عنوان اليوم وفي شريط الحالة معاً
-      expect(find.text('حاضر ✅'), findsWidgets);
+      expect(find.text('100.0% التزام'), findsOneWidget);
+      // الحالة تظهر في شريط الملخص وسجل الجلسات معاً
+      expect(find.text('حاضر'), findsWidgets);
     });
 
     testWidgets(
@@ -444,13 +398,13 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('120 نقطة'), findsOneWidget);
+      expect(find.text('رصيدك: 120 نقطة'), findsOneWidget);
       expect(find.text('مصحف مذهب فاخر'), findsOneWidget);
 
       // الطالب يعرض رمز الجائزة للصراف (لم تُخصم نقاط بعد)
       await tester.tap(find.text('استبدال الجائزة'));
       await tester.pumpAndSettle();
-      expect(find.byType(StudentRedemptionQrDialog), findsOneWidget);
+      expect(find.text('أبرز الباركود للصراف'), findsOneWidget);
 
       expect(
         dataService.getStudents().firstWhere((s) => s.id == student1.id).totalPoints,
@@ -458,7 +412,7 @@ void main() {
       );
       expect(dataService.getRedemptions(studentId: student1.id), isEmpty);
 
-      await tester.tap(find.text('إغلاق').first);
+      await tester.tap(find.byTooltip('إغلاق').first);
       await tester.pumpAndSettle();
 
       // 2. الصراف يصرف الجائزة مباشرة بعد مسح رمز الطالب
